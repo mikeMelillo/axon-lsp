@@ -34527,7 +34527,7 @@
       {
         "name": "parseUri",
         "doc": "Parse a string into a Uri instance.  If the string cannot be parsed\ninto a valid Uri and checked is false then return null, otherwise\nthrow ParseErr.  This function converts an URI from *standard form*.\nUse [Funcs.uriDecode] to convert a string from *escaped form*.  See [fan.sys::Uri]\nfor a detailed discussion on standard and escaped forms.\n\nExamples:\n\n\"foo bar\".parseUri     \u003e\u003e  `foo bar`\n\"foo%20bar\".uriDecode  \u003e\u003e  `foo bar`",
-        "args_str": "(val: Str, checked: Bool)",
+        "args_str": "(val: Str, checked: Bool = true)",
         "params": [
           "val",
           "checked"
@@ -34535,6 +34535,12 @@
         "param_types": {
           "checked": "Bool",
           "val": "Str"
+        },
+        "param_defaults": {
+          "checked": "true"
+        },
+        "default_provenance": {
+          "checked": "https://github.com/haxall/haxall/blob/b79cdfa41a8f6ac9e5b3b1e321d1ed33e8d70f5f/src/core/axon/fan/lib/AxonFuncs.fan#L2507: static Uri? parseUri(Str val, Bool checked := true)"
         },
         "return_type": "Uri?",
         "kind": 3,

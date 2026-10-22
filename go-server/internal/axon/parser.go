@@ -390,6 +390,9 @@ func (p *expressionParser) parseExpression(minPrecedence int) Expr {
 		if rightAssociative {
 			nextPrecedence = precedence
 		}
+		// An operator requires a right operand even when it wraps to the
+		// following line (for example a long or/and condition).
+		p.skipNewlines()
 		right := p.parseExpression(nextPrecedence)
 		if right == nil {
 			p.addError("expected expression after "+op.Text, op, op)
@@ -608,6 +611,7 @@ func (p *expressionParser) parseMap() Expr {
 		p.skipNewlines()
 		if p.at(TokenOperator, ",") {
 			p.consume()
+			p.skipNewlines()
 			continue
 		}
 		if hadNewline {
@@ -626,7 +630,26 @@ func (p *expressionParser) parseMap() Expr {
 
 func (p *expressionParser) parseIf() Expr {
 	start := spanOf(p.consume())
-	condition := p.parseExpression(0)
+	var condition Expr
+	if p.at(TokenOperator, "(") {
+		// The condition's closing parenthesis is a grammar boundary, not
+		// the receiver of a call when the then branch also starts with '('.
+		open := p.consume()
+		p.skipNewlines()
+		inner := p.parseExpression(0)
+		p.skipNewlines()
+		if !p.at(TokenOperator, ")") {
+			p.addError("expected ')' after if condition", p.current(), p.current())
+			return nil
+		}
+		close := p.consume()
+		if inner != nil {
+			condition = &GroupExpr{Expression: inner, Source: mergeSpan(spanOf(open), spanOf(close))}
+		}
+	} else {
+		// Retain the editor-supported unparenthesized condition form.
+		condition = p.parseExpression(0)
+	}
 	if condition == nil {
 		p.addError("expected if condition", p.current(), p.current())
 		return nil

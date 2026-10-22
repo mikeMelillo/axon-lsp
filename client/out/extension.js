@@ -37,10 +37,17 @@ exports.activate = activate;
 exports.deactivate = deactivate;
 const path = __importStar(require("path"));
 const fs = __importStar(require("fs"));
+const scaffold_1 = require("./scaffold");
 const vscode_1 = require("vscode");
 const node_1 = require("vscode-languageclient/node");
 let client;
 function activate(context) {
+    (0, scaffold_1.registerFuncScaffold)(context, async (document, position) => {
+        if (!client) {
+            return false;
+        }
+        return client.sendRequest('axonLsp/canScaffoldFunc', { textDocument: { uri: document.uri.toString() }, position });
+    });
     // The development host should be useful immediately, even when VS Code
     // restores an unrelated editor instead of an Axon document. In normal use
     // keep the language server lazy and start it when the first Axon-family

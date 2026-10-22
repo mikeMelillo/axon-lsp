@@ -41,7 +41,7 @@ workspace/external overrides. Other revisions do not receive these rules.
 
 The initial set covers `read`, `readAll`, `readById`, `readByIds`,
 `readByIdPersistentTags`, `readByIdTransientTags`, `readByIdsStream`, `col`,
-`parseNumber`, and `specs` (both inputs): 11 recovered parameter defaults.
+`parseNumber`, `parseUri`, and `specs` (both inputs): 12 recovered parameter defaults.
 Each supplement records a `default_provenance` entry in `function_cache.json`
 with a revision-qualified source URL, line, and checked method signature.
 This additive audit metadata is covered by the artifact checksum. Runtime clients

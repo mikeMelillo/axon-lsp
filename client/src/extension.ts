@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as fs from 'fs';
+import { registerFuncScaffold } from './scaffold';
 import { workspace, ExtensionContext, ExtensionMode, window, commands, env, Uri, TextDocument, EventEmitter, RelativePattern, FileSystemWatcher } from 'vscode';
 import {
     LanguageClient,
@@ -11,6 +12,10 @@ import {
 let client: LanguageClient | undefined;
 
 export function activate(context: ExtensionContext) {
+    registerFuncScaffold(context, async (document, position) => {
+        if (!client) { return false; }
+        return client.sendRequest<boolean>('axonLsp/canScaffoldFunc', { textDocument: { uri: document.uri.toString() }, position });
+    });
     // The development host should be useful immediately, even when VS Code
     // restores an unrelated editor instead of an Axon document. In normal use
     // keep the language server lazy and start it when the first Axon-family

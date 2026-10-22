@@ -17,9 +17,17 @@ func TestNativeAndSupplementedDefaults(t *testing.T) {
 	if help := m.BuildSignatureHelpForURI("read", uri); help == nil || !strings.Contains(help.Signatures[0].Label, "checked: Bool = true") {
 		t.Fatalf("supplemented default missing from signature: %#v", help)
 	}
-	for _, source := range []string{"read(site)", "read(site, false)", "readById(@id)", "specs()", `"42".parseNumber`, `[].toGrid.col("name")`} {
+	for _, source := range []string{"read(site)", "read(site, false)", "readById(@id)", "specs()", `"42".parseNumber`, `"file:///data".parseUri`, `parseUri("file:///data", false)`, `[].toGrid.col("name")`} {
 		if diagnostics := Validate(uri, source, m); len(diagnostics) != 0 {
 			t.Errorf("%s: %#v", source, diagnostics)
+		}
+	}
+	if help := m.BuildSignatureHelpForURI("parseUri", uri); help == nil || !strings.Contains(help.Signatures[0].Label, "checked: Bool = true") {
+		t.Fatalf("parseUri default missing from signature: %#v", help)
+	}
+	for _, source := range []string{"parseUri()", `parseUri("file:///data", null)`} {
+		if d := Validate(uri, source, m); len(d) != 1 {
+			t.Fatalf("parseUri must preserve required value and Bool checks: %s: %#v", source, d)
 		}
 	}
 	if d := Validate(uri, "read()", m); len(d) != 1 || d[0].Message != "Missing required arguments: filter" {

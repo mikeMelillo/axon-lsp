@@ -1,6 +1,6 @@
 # Current Analysis and Type Behavior
 
-This is a reference for the current 0.4.5 implementation, including cache/T0 nominal
+This is a reference for the current 0.5.0 implementation, including cache/T0 nominal
 inheritance and known limitations. It is not an implementation plan
 or a complete Axon/Xeto language specification. Future work and review decisions live in the
 [planning index](plans/README.md).
@@ -90,6 +90,10 @@ same interpretation or source mapping yet.
   captures, and shadowing. Reassignment generally invalidates inferred value
   types rather than reusing stale initializer/parameter information. The bounded
   List-invariant exception is described below.
+  Direct lambda initializers (including grouped lambdas) expose their binding
+  from the body onward for self-recursion and nested callback capture. Ordinary
+  value initializers remain unavailable until complete; later declarations are
+  not hoisted, and inner parameters still shadow recursive names.
   This is not branch- or invocation-sensitive flow analysis.
 - Parser errors are retained internally but are not published as syntax
   diagnostics. Incomplete-arrow and multiline Trio `src:` recovery have focused
@@ -102,6 +106,36 @@ same interpretation or source mapping yet.
   parsed to recognize the header but not evaluated, walked as body declarations,
   or used to infer parameter types/check local callable arity. Default-expression
   name validation and invocation semantics remain outside this bounded fix.
+
+### Recursive and conditional binding follow-up (0.4.5)
+
+The recursive directory visitor and classifier-result storage examples are
+covered in Xeto and Trio host regressions. A local `visit: folder => do ... end`
+now resolves inside its own body and nested callbacks, retains `Func` hover,
+and does not borrow a same-named indexed function's argument contract. Callable
+arity and recursive return inference remain unsupported.
+
+The parser treats the closing parenthesis of an `if` condition as a grammar
+boundary, rather than consuming a grouped true branch as a call on the condition.
+An `association: if(...) (if(...) ...) else if(...) ...` initializer retains its
+complete multiline branch chain and remains visible afterward. Newlines after
+binary operators and dictionary-entry commas are accepted, preserving the full
+identity-check condition and returned dictionary in the storage example. No
+conditional value/type inference or general parser recovery is added.
+
+Tests also retain true undefined-name warnings at host positions, declaration
+ordering, ordinary value self-reference rejection, and nested shadowing/isolation.
+The pinned native-default supplement now includes `parseUri`'s checked default;
+the storage fixture exercises bundled metadata without a test-only override.
+Both host regressions remove and restore arrows, parentheses, and `else` on the
+same document and verify diagnostics clear on restoration. Manual editor
+retesting remains pending.
+
+Verification: full Go tests/race checks, vet, deterministic cache verification,
+and all six server builds pass. A rebuilt-server stdio LSP probe loads both full
+fixtures without diagnostics and resolves the recursive `visit` hover as the
+local `Func`, not its indexed namesake (using the same helper/default contracts
+as the host regression).
 
 ### Captured List accumulators
 
@@ -148,8 +182,8 @@ are present. Known Bool, Str, and simple numeric defaults are normalized for
 display; other encodings retain their typed Xeto spelling. Default strings are
 display/omission facts, not inputs to an interpreter or parameter-type inference.
 
-The [native supplement](cache-baseline.md#native-default-supplement) supplies 11
-reviewed defaults for 10 older bundled functions, using exact-revision source
+The [native supplement](cache-baseline.md#native-default-supplement) supplies 12
+reviewed defaults for 11 older bundled functions, using exact-revision source
 evidence. It preserves explicit upstream defaults and does not change provider
 selection or enrich unrelated workspace/external functions. Unreviewed revisions
 and dynamic defaults remain outside coverage. `read(site)` and `specs()` can omit

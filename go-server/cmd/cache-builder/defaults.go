@@ -23,6 +23,7 @@ func supplementNativeDefaults(functions map[string][]serializedVariant, source s
 		{"readAll", hx, "static Grid readAll(Expr filterExpr, Expr? optsExpr := null)", "opts", "null", "hx"},
 		{"col", axon, "static Col? col(Grid grid, Str name, Bool checked := true)", "checked", "true", "axon"},
 		{"parseNumber", axon, "static Number? parseNumber(Str val, Bool checked := true)", "checked", "true", "axon"},
+		{"parseUri", axon, "static Uri? parseUri(Str val, Bool checked := true)", "checked", "true", "axon"},
 		{"specs", "src/ext/hxXeto/fan/XetoFuncs.fan", "static Spec[] specs(Expr scope := Literal.nullVal, Expr filter := Literal.nullVal)", "filter", "null", "hx.xeto"},
 		{"specs", "src/ext/hxXeto/fan/XetoFuncs.fan", "static Spec[] specs(Expr scope := Literal.nullVal, Expr filter := Literal.nullVal)", "scope", "null", "hx.xeto"},
 	} {

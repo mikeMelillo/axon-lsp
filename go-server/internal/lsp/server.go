@@ -250,6 +250,52 @@ func (s *Server) handle(msg requestMessage) error {
 			return nil
 		}
 		return s.publishOpenDiagnostics()
+	case "axonLsp/canScaffoldFunc":
+		var params hoverParams
+		if err := json.Unmarshal(msg.Params, &params); err != nil {
+			return err
+		}
+		doc, ok := s.document(params.TextDocument.URI)
+		if !ok || !strings.HasSuffix(strings.ToLower(params.TextDocument.URI), ".xeto") {
+			return s.writeResponse(msg.ID, false, nil)
+		}
+		lines := strings.Split(doc, "\n")
+		if params.Position.Line < 0 || params.Position.Line >= len(lines) {
+			return s.writeResponse(msg.ID, false, nil)
+		}
+		// Only ASCII declaration headers are eligible. Convert the LSP UTF-16
+		// cursor using the existing rune encoding rather than byte columns.
+		line := lines[params.Position.Line]
+		for _, following := range lines[params.Position.Line+1:] {
+			following = strings.TrimSpace(following)
+			if following == "" {
+				continue
+			}
+			if strings.HasPrefix(following, "{") || strings.HasPrefix(following, "<") {
+				return s.writeResponse(msg.ID, false, nil)
+			}
+			break
+		}
+		column, units := 0, 0
+		for _, r := range line {
+			if units >= params.Position.Character {
+				break
+			}
+			column += len(string(r))
+			if r > 0xffff {
+				units += 2
+			} else {
+				units++
+			}
+		}
+		if units != params.Position.Character {
+			return s.writeResponse(msg.ID, false, nil)
+		}
+		prefix := strings.Join(lines[:params.Position.Line], "\n")
+		if params.Position.Line > 0 {
+			prefix += "\n"
+		}
+		return s.writeResponse(msg.ID, xeto.CanScaffoldFunc(prefix+line[:column], line[column:]), nil)
 	case "textDocument/didSave":
 		var params didSaveParams
 		if err := json.Unmarshal(msg.Params, &params); err != nil {
@@ -265,12 +311,10 @@ func (s *Server) handle(msg requestMessage) error {
 		if strings.HasPrefix(params.TextDocument.URI, "axon-ext:/xetolib/") {
 			return nil
 		}
-		if _, open := s.document(params.TextDocument.URI); !open {
-			if err := s.publishDiagnostics(params.TextDocument.URI); err != nil {
-				return err
-			}
+		if err := s.publishOpenDiagnostics(); err != nil {
+			return err
 		}
-		return s.publishOpenDiagnostics()
+		return s.publishDiagnostics(params.TextDocument.URI, true)
 	case "textDocument/completion":
 		if s.manager == nil {
 			return s.writeResponse(msg.ID, index.CompletionList{IsIncomplete: false, Items: []index.CompletionItem{}}, nil)
@@ -845,7 +889,7 @@ func keywordRange(keyword parser.KeywordRange) index.Range {
 	}
 }
 
-func (s *Server) publishDiagnostics(uri string) error {
+func (s *Server) publishDiagnostics(uri string, saved ...bool) error {
 	if strings.HasPrefix(uri, "axon-ext:/xetolib/") {
 		return nil
 	}
@@ -873,6 +917,12 @@ func (s *Server) publishDiagnostics(uri string) error {
 	diagnostics := diag.ValidateWithMissingArgumentWarnings(uri, doc, s.manager, s.warnMissingArguments())
 	if strings.HasSuffix(pathFromURI(uri), ".xeto") {
 		diagnostics = s.validateEmbeddedAxon(uri, doc)
+		for _, issue := range xeto.ValidateStructure(doc, len(saved) > 0 && saved[0]) {
+			diagnostics = append(diagnostics, index.Diagnostic{
+				Range:   index.Range{Start: index.Position{Line: issue.Line, Character: issue.Character}, End: index.Position{Line: issue.Line, Character: issue.Character + issue.Length}},
+				Message: issue.Message, Severity: 1,
+			})
+		}
 	}
 	return s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: diagnostics})
 }

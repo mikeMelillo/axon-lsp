@@ -40,3 +40,62 @@ func TestIfPreservesFollowingDeclarationBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestIfConditionDoesNotConsumeGroupedBranch(t *testing.T) {
+	for _, source := range []string{
+		`if(ready) (if(unlinked > 0) "mixed" else "linked") else "unlinked"`,
+		`if(ready) ("linked") else ("unlinked")`,
+		"if(ready)\n (if(unlinked > 0) \"mixed\" else \"linked\")\nelse \"unlinked\"",
+	} {
+		parsed := Parse(source + "\nfollowing: 1")
+		if len(parsed.Errors) != 0 || len(parsed.Expressions) != 2 {
+			t.Fatalf("grouped branch must not become a call on the condition: %s: %#v", source, parsed)
+		}
+		conditional, ok := parsed.Expressions[0].(*IfExpr)
+		if !ok || conditional.Else == nil {
+			t.Fatalf("if/else ownership lost: %#v", parsed.Expressions[0])
+		}
+		if _, ok := conditional.Then.(*GroupExpr); !ok {
+			t.Fatalf("grouped then branch lost: %#v", conditional.Then)
+		}
+	}
+}
+
+func TestMultilineConditionalInitializer(t *testing.T) {
+	const source = `association: if(not combined->completed.isEmpty) (if(unlinked > 0) "mixed" else "linked") else if(facets > 0 and specs > 0) "unlinked"
+    else if(facets > 0) "facetsOnly" else "specOnly"
+combined = combined.set("associationStatus", association).set("unlinkedCount", unlinked)`
+	parsed := Parse(source)
+	if len(parsed.Errors) != 0 || len(parsed.Expressions) != 2 {
+		t.Fatalf("multiline initializer must remain a single declaration: %#v", parsed)
+	}
+	declaration, ok := parsed.Expressions[0].(*BinaryExpr)
+	if !ok || declaration.Operator != ":" {
+		t.Fatalf("association declaration lost: %#v", parsed.Expressions[0])
+	}
+	if declaration.Right.Span().End.Line != 1 {
+		t.Fatalf("initializer must include the continued else chain: %#v", declaration.Right.Span())
+	}
+}
+
+func TestMultilineConditionAndReturnMap(t *testing.T) {
+	const source = `do
+ if(prior["format"] != "classifier-result-v1" or prior["classifier"] != result->classifier or
+     prior["contextVersion"] != result->contextVersion) throw "Classifier result identity mismatch"
+ return {signature: combined->signature,
+     associationStatus: association,
+     resultUri: uri}
+end`
+	parsed := Parse(source)
+	if len(parsed.Errors) != 0 || len(parsed.Expressions) != 1 {
+		t.Fatalf("continued operators and comma-separated map entries must parse: %#v", parsed)
+	}
+	body := parsed.Expressions[0].(*SequenceExpr)
+	if len(body.Expressions) != 2 {
+		t.Fatalf("following return lost: %#v", body.Expressions)
+	}
+	returned := body.Expressions[1].(*ControlExpr).Expression.(*MapExpr)
+	if len(returned.Entries) != 3 {
+		t.Fatalf("continued map entries lost: %#v", returned)
+	}
+}

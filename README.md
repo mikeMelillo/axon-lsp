@@ -130,6 +130,11 @@ blank lines. A declaration such as `results: []` after
 `if(inputSpecs.isNull) inputSpecs = specs()` is retained rather than dropped
 during parser recovery. Empty and populated List literals are both supported.
 
+Parenthesized `if` conditions are kept separate from grouped true branches,
+including `association: if(ready) (if(mixed) "mixed" else "linked") else "none"`.
+Multiline `else if` initializers retain their binding for subsequent statements;
+conditions may wrap after `and`/`or`, and dictionary entries may wrap after commas.
+
 Xeto parameter types and defaults are indexed separately. For example, `opts: Dict? <axon:"null">` accepts explicit `null` and may be omitted, while `opts: Dict <axon:"null">` has an omission default but is not inferred to accept explicit `null`. Defaults are preserved as Axon source, not evaluated. Nullable parameters without explicit defaults retain the existing omission behavior. Date, Time, DateTime, and DateSpan literals are distinguished from numbers.
 
 Named functions and inline lambda bindings are recognized as `Func` values when
@@ -137,6 +142,11 @@ passed as callbacks. Embedded Xeto callback completion and local hover distingui
 the function itself (`jevCallback`) from its invocation's return type
 (`jevCallback(code, headers, body)`). This is nominal callable typing, not callback
 signature/arity validation.
+
+Local lambda declarations support self-recursion, including calls inside nested
+callbacks: `visit: folder => do ... visit(child) ... end`. Grouped lambda
+initializers work too. This does not hoist later declarations, enable ordinary
+value self-references, or infer recursive return types.
 
 Required and defaulted lambda parameters can be mixed, for example
 `(location, rowNumLow: 3, rowNumHigh: 19) => ...`. All are scoped parameters,
@@ -194,6 +204,29 @@ unreviewed/dynamic defaults are not guessed. See the
 [cache baseline](docs/cache-baseline.md#native-default-supplement) for provenance.
 
 ## How It Works
+
+### Func block authoring
+
+In Xeto, type a fresh direct `+Funcs` member such as `Foo: Func` to see a faded
+inline preview of the signature and embedded-Axon scaffold. Accept with the
+editor's inline-suggestion command (normally Tab), dismiss with Escape, or keep
+typing. Nothing is inserted automatically. After acceptance, Tab moves from parameters
+(include the separating comma when adding parameters) to the default `Obj?`
+return type, then the body. VS Code snippet indentation follows editor settings.
+Disable `axonLsp.funcBlockPreview` to hide previews (VS Code's inline suggestions
+must also be enabled to display them);
+`Axon: Insert Func Block` and the `Func block` completion remain available.
+Previews are limited to the active single cursor and skip existing bodies.
+
+### Xeto structural errors (0.5.0)
+
+Outside embedded Axon, unexpected closing `}` braces are reported as errors
+while editing. On save, unmatched opening braces are also reported, anchored to
+the function name or `+Funcs` when identifiable. Strings, comments, and metadata
+(including embedded Axon) are excluded. Bodyless function signatures remain valid.
+Brace ownership can be ambiguous after a deletion; diagnostics identify the
+unmatched opener, not a guessed insertion point. This is not full Xeto grammar
+validation or automatic formatting.
 
 Axon LSP currently sources functions from:
 

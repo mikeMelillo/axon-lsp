@@ -2,7 +2,7 @@
   "name": "axon-lsp",
   "displayName": "Axon LSP (Project Haystack)",
   "description": "LSP and Syntax Highlighting for the Axon programming language",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "publisher": "mikeMelillo",
   "engines": {
     "vscode": "^1.80.0"
@@ -69,6 +69,11 @@
     "configuration": {
       "title": "Axon LSP",
       "properties": {
+        "axonLsp.funcBlockPreview": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer a faded inline Func scaffold preview after Foo: Func inside +Funcs. Accept with the editor's inline-suggestion command (normally Tab); no code is inserted automatically."
+        },
         "axonLsp.externalPaths": {
           "type": "array",
           "default": [],
@@ -105,6 +110,10 @@
     },
     "commands": [
       {
+        "command": "axonLsp.insertFuncBlock",
+        "title": "Axon: Insert Func Block"
+      },
+      {
         "command": "extension.openExternal",
         "title": "Open External URL"
       }
@@ -121,7 +130,7 @@
     "build:cache": "node ./scripts/build-cache.mjs",
     "check:cache": "node ./scripts/build-cache.mjs --check",
     "test:go": "sh -c 'cd go-server && go test ./...'",
-    "test:client": "node --test client/watcher.test.cjs",
+    "test:client": "npm run compile && node --test client/*.test.cjs",
     "bench:go": "sh -c 'cd go-server && go test -run ^$ -bench . -benchmem ./internal/index'",
     "build:all": "npm run compile && npm run build:server",
     "package": "npm run build:all && vsce package -o build",

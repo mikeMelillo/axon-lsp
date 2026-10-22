@@ -49,6 +49,8 @@ function harness() {
         require(name) {
             if (name === 'vscode') return vscode;
             if (name === 'path') return path;
+            // Authoring behavior has its own scaffold.test.cjs harness.
+            if (name === './scaffold') return { registerFuncScaffold() {} };
             if (name === 'fs') return { existsSync: () => true, statSync: value => ({ isDirectory: () => directories.has(value) }) };
             if (name === 'vscode-languageclient/node') return {
                 TransportKind: { stdio: 0 },

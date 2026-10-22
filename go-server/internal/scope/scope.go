@@ -84,11 +84,22 @@ func Analyze(source string, parameters map[string]string) *Model {
 				switch binary.Operator {
 				case ":":
 					span := binary.Right.Span()
+					visible := span.End
+					initializer := binary.Right
+					for group, ok := initializer.(*axon.GroupExpr); ok; group, ok = initializer.(*axon.GroupExpr) {
+						initializer = group.Expression
+					}
+					if lambda, ok := initializer.(*axon.LambdaExpr); ok {
+						// Creating a lambda does not execute its body. Its binding
+						// can therefore be captured recursively, including by nested
+						// callbacks. Other initializers remain source-ordered.
+						visible = lambda.Body.Span().Start
+					}
 					m.bindings = append(m.bindings, Binding{
 						Name: name.Name, Expression: source[span.StartOffset:span.EndOffset],
 						Line: name.Source.Start.Line, Column: name.Source.Start.Character,
-						StartLine: span.End.Line, EndLine: m.scopes[scopeID].span.End.Line,
-						scope: scopeID, visible: span.End, initializer: binary.Right,
+						StartLine: visible.Line, EndLine: m.scopes[scopeID].span.End.Line,
+						scope: scopeID, visible: visible, initializer: binary.Right,
 					})
 				case "=":
 					m.assignments = append(m.assignments, assignment{name: name.Name, position: name.Source.Start, value: binary.Right})

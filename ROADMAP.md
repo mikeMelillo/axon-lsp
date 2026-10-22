@@ -51,7 +51,15 @@ commitments.
 
 ## Recent Notes
 
+- 0.5.0
+    - Offer context-aware Func scaffold ghost-text previews for direct +Funcs members, with explicit acceptance, snippet tab stops, a disable setting, and command/completion fallbacks; no automatic insertion
+    - Add host-Xeto brace diagnostics: unexpected closing braces while editing and unmatched opening braces on save, with declaration anchors where identifiable
+    - Ignore quoted/comment/embedded metadata content and preserve valid bodyless signatures; full grammar validation and formatting remain deferred
+
 - 0.4.5
+    - Recover the pinned native `parseUri` checked default and test incomplete-edit/restoration cycles for recursive and conditional bindings in Xeto and Trio
+    - Resolve local recursive lambda bindings inside their own bodies and nested callbacks without hoisting other declarations or borrowing same-named global signatures
+    - Preserve grouped `if` branches and multiline `else if` initializers such as `association`; handle wrapped binary operands and comma-separated dictionary entries in the full classifier-result regression
     - Parse marker/removal dictionaries such as `{flag}` and `{-limit}` inside parameter defaults, retaining required parameter bindings in the full infeed pipeline regression
     - Parse explicit Xeto scalar defaults (`Bool "true"` and `<val:"true">`) separately from parameter types
     - Supplement reviewed older bundled signatures with revision-verified native defaults and generated provenance; preserve required arguments, nullability, and workspace overrides
