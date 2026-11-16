@@ -34,8 +34,6 @@ func LiteralType(literal *LiteralExpr) (string, bool) {
 			return "Bool", true
 		case "null":
 			return "None", true
-		case "na", "m":
-			return "Marker", true
 		}
 	}
 	return "", false

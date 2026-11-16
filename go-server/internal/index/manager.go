@@ -392,13 +392,23 @@ func (m *Manager) FindFunctionForURI(name, uri string) (Symbol, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	uri = normalizeSourceURI(uri)
+	return m.findFunctionLocked(name, uri)
+}
+
+// findFunctionLocked is shared by lookup and completion. Source ownership wins
+// before provider model: browsing external/archive sources must not override
+// workspace winners.
+func (m *Manager) findFunctionLocked(name, uri string) (Symbol, bool) {
+	_, archive := m.archiveOwners[uri]
 	if symbol, ok := m.workspaceFileSymbols[uri][name]; ok {
+		if !archive {
+			return symbol, true
+		}
+	}
+	if symbol, ok := m.LocalFuncs[name]; ok {
 		return symbol, true
 	}
 	if symbol, ok := m.externalFileSymbols[uri][name]; ok {
-		return symbol, true
-	}
-	if symbol, ok := m.LocalFuncs[name]; ok {
 		return symbol, true
 	}
 	if symbol, ok := m.ExternalFuncs[name]; ok {
@@ -464,9 +474,6 @@ func (m *Manager) rebuildLocalFuncsLocked() {
 	m.sortSourceURIsLocked(uris)
 	for _, uri := range uris {
 		for name, symbol := range m.workspaceFileSymbols[uri] {
-			if !includeLocalSymbol(symbol, mode) {
-				continue
-			}
 			existing, ok := local[name]
 			// Editable sources outrank archives; model rank breaks ties within each class.
 			_, archive := m.archiveOwners[uri]
@@ -531,20 +538,17 @@ func (m *Manager) resolveCoreVariantLocked(variants []cache.FunctionVariant, mod
 
 func (m *Manager) mergedLocked(uri string) map[string]Symbol {
 	merged := make(map[string]Symbol, len(m.CoreFuncs)+len(m.ExternalFuncs)+len(m.LocalFuncs))
-	for name := range m.CoreFuncs {
-		if symbol, ok := m.coreSymbolLocked(name, uri); ok {
-			merged[name] = symbol
-		}
-	}
-	for k, v := range m.ExternalFuncs {
-		merged[k] = v
-	}
-	for k, v := range m.LocalFuncs {
-		merged[k] = v
-	}
-	for _, files := range []map[string]map[string]Symbol{m.externalFileSymbols, m.workspaceFileSymbols} {
-		for name, symbol := range files[uri] {
-			merged[name] = symbol
+	for _, candidates := range []map[string]Symbol{
+		m.CoreFuncs, m.ExternalFuncs, m.LocalFuncs,
+		m.externalFileSymbols[uri], m.workspaceFileSymbols[uri],
+	} {
+		for name := range candidates {
+			if _, exists := merged[name]; exists {
+				continue
+			}
+			if symbol, ok := m.findFunctionLocked(name, uri); ok {
+				merged[name] = symbol
+			}
 		}
 	}
 	return merged
@@ -896,17 +900,6 @@ func (m *Manager) effectiveLocalModeLocked() Mode {
 		return ModeDefs
 	}
 	return m.mode
-}
-
-func includeLocalSymbol(symbol Symbol, mode Mode) bool {
-	switch mode {
-	case ModeSpecs:
-		return symbol.SourceID == "workspaceDefs" || symbol.SourceID == "workspaceXetoFunc" || symbol.SourceID == "workspaceFantomAxon"
-	case ModeDefs:
-		return symbol.SourceID == "workspaceDefs" || symbol.SourceID == "workspaceFantomAxon"
-	default:
-		return true
-	}
 }
 
 func localSymbolRank(symbol Symbol, mode Mode) int {

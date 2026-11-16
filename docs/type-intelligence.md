@@ -1,6 +1,6 @@
 # Current Analysis and Type Behavior
 
-This is a reference for the current 0.5.0 implementation, including cache/T0 nominal
+This is a reference for the current 0.5.1 implementation, including cache/T0 nominal
 inheritance and known limitations. It is not an implementation plan
 or a complete Axon/Xeto language specification. Future work and review decisions live in the
 [planning index](plans/README.md).
@@ -108,6 +108,37 @@ same interpretation or source mapping yet.
   name validation and invocation semantics remain outside this bounded fix.
 
 ### Recursive and conditional binding follow-up (0.4.5)
+
+The 0.5.1 QName-migration regression corrects the lexical classification of `m`
+and `na`: neither is a keyword in the pinned Axon `Token.fan` grammar. Both now
+parse as names, including callback parameters and trap receivers, rather than
+invented Marker literals. The full migration callback is covered in Xeto and Trio,
+alongside parenthesized and trailing-lambda forms, parameter scope isolation,
+real undefined receivers, and edit/restoration. Marker-returning functions and
+dictionary marker entries are unaffected.
+
+The 0.5.0 workspace-precedence follow-up shares one function winner selector
+between direct lookup and completion. Current editable workspace definitions
+outrank other workspace sources; editable workspace sources outrank workspace
+archives, and all workspace functions outrank external/current-archive and
+bundled definitions. Viewing an external file or archive does not promote it
+over workspace definitions. Indexed workspace Xeto functions remain present in
+`defs` mode; existing source-model ranks still break ties within a source tier.
+The winning signature is used whole, including absent metadata, rather than
+enriched with lower-priority defaults/return types/documentation. Regressions
+cover modes/cache settings, current archive and external views, consistent hover,
+signature help/completion/definition winners, diagnostic contracts, and fallback
+on workspace removal. Lexical shadowing and qualified nominal type resolution
+are unchanged; this is not namespace/import or dependency solving.
+
+The 0.5.0 multiline-callback follow-up accepts newlines after `=>` before
+expression, `return`, or block bodies. Full `onboard_pointHypotheses` and
+`onboard_analysisGrid` regressions retain `o` and captured `field` in Xeto and
+Trio; misspelled receivers/arguments still warn at host positions and restored
+documents clear diagnostics. Parameter scope does not escape its lambda.
+Focused tests include parenthesized headers, comments/blank lines, CRLF, and
+an absent body that must not swallow the following declaration. This is parser
+ownership/lexical scope support, not callback execution or return inference.
 
 The recursive directory visitor and classifier-result storage examples are
 covered in Xeto and Trio host regressions. A local `visit: folder => do ... end`

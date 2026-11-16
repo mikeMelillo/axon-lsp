@@ -149,7 +149,7 @@ func TestEditsRepublishDependentDiagnosticsAndCloseRestoresWinner(t *testing.T) 
 	}
 }
 
-func TestPlainCompletionUsesCurrentExternalDocument(t *testing.T) {
+func TestPlainCompletionPrefersWorkspaceOverCurrentExternalDocument(t *testing.T) {
 	workspace, external := t.TempDir(), t.TempDir()
 	s := newWorkspaceTestServer(t, workspace)
 	s.settings.ExternalPaths = []string{external}
@@ -176,11 +176,41 @@ func TestPlainCompletionUsesCurrentExternalDocument(t *testing.T) {
 	}
 	for _, item := range response.Result.Items {
 		if item.Label == "read" {
-			if item.Detail != "read(current, extra)" || item.Documentation.(map[string]any)["value"] != "external current docs" {
-				t.Fatalf("completion did not use current external file: %#v", item)
+			if item.Detail != "read(local)" || item.Documentation.(map[string]any)["value"] != "" {
+				t.Fatalf("completion did not use workspace contract: %#v", item)
 			}
 			return
 		}
 	}
-	t.Fatal("missing current-file completion")
+	t.Fatal("missing workspace completion")
+}
+
+func TestExternalBodyDiagnosticsUseWorkspaceContractAcrossModes(t *testing.T) {
+	workspace, external := t.TempDir(), t.TempDir()
+	s := newWorkspaceTestServer(t, workspace)
+	s.settings.ExternalPaths = []string{external}
+	s.refreshWorkspaceIndexes()
+	local := testFileURI(filepath.Join(workspace, "local.xeto"))
+	current := testFileURI(filepath.Join(external, "current.xeto"))
+	s.manager.UpdateDocument(local, "+Funcs {\n read: Func { mine: Str }\n}")
+	const doc = `+Funcs {
+ read: Func { external: Number, requiredExtra: Bool }
+ caller: Func {
+  <axon:---
+  read("workspace")
+  --->
+ }
+}`
+	s.setDocument(current, doc)
+	s.manager.UpdateDocument(current, doc)
+	for _, mode := range []index.Mode{index.ModeAuto, index.ModeDefs, index.ModeSpecs} {
+		s.manager.SetMode(mode)
+		if diagnostics := s.validateEmbeddedAxon(current, doc); len(diagnostics) != 0 {
+			t.Fatalf("external body used cached/external contract in mode %s: %#v", mode, diagnostics)
+		}
+	}
+	s.manager.RemoveDocument(local)
+	if diagnostics := s.validateEmbeddedAxon(current, doc); len(diagnostics) != 2 {
+		t.Fatalf("external required argument/type checks must return after workspace removal: %#v", diagnostics)
+	}
 }

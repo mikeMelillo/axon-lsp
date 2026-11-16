@@ -53,16 +53,11 @@ func TestCurrentFilePrecedenceAcrossModesAndCacheSettings(t *testing.T) {
 		m.SetMode(mode)
 		for _, ignore := range []bool{false, true} {
 			m.SetIgnoreBundledXetoCache(ignore)
-			for _, uri := range []string{a, b, e} {
-				files := m.workspaceFileSymbols
-				if uri == e {
-					files = m.externalFileSymbols
-				}
-				assertURIWinner(t, m, "read", uri, files[uri]["read"])
+			for _, uri := range []string{a, b} {
+				assertURIWinner(t, m, "read", uri, m.workspaceFileSymbols[uri]["read"])
 			}
-			if mode != ModeDefs {
-				assertURIWinner(t, m, "read", "", m.workspaceFileSymbols[a]["read"])
-			}
+			assertURIWinner(t, m, "read", e, m.workspaceFileSymbols[a]["read"])
+			assertURIWinner(t, m, "read", "", m.workspaceFileSymbols[a]["read"])
 			core, ok := m.FindFunctionForURI("size", "file:///caller.xeto")
 			if !ok {
 				t.Fatal("missing core function")
@@ -84,7 +79,7 @@ func TestCurrentFilePrecedenceAcrossModesAndCacheSettings(t *testing.T) {
 	}
 }
 
-func TestCurrentArchiveWinsWithoutMutatingProvider(t *testing.T) {
+func TestWorkspaceWinsInCurrentExternalArchiveWithoutMutatingProvider(t *testing.T) {
 	workspace, external := t.TempDir(), t.TempDir()
 	content := archiveText("read", "ArchiveSpec")
 	owner := filepath.Join(external, "a.xetolib")
@@ -101,10 +96,10 @@ func TestCurrentArchiveWinsWithoutMutatingProvider(t *testing.T) {
 	for _, mode := range []Mode{ModeAuto, ModeDefs, ModeSpecs} {
 		m.SetMode(mode)
 		m.SetIgnoreBundledXetoCache(true)
-		assertURIWinner(t, m, "read", alias, m.externalFileSymbols[uri]["read"])
+		assertURIWinner(t, m, "read", alias, m.LocalFuncs["read"])
 		m.UpdateDocument(alias, archiveText("injected", "Injected"))
 		m.RemoveDocument(alias)
-		assertURIWinner(t, m, "read", alias, m.externalFileSymbols[uri]["read"])
+		assertURIWinner(t, m, "read", alias, m.LocalFuncs["read"])
 		if got, ok := m.ArchiveContent(alias); !ok || got != content || m.HasSpecName("Injected") {
 			t.Fatal("open text changed archive provider state")
 		}
@@ -127,12 +122,63 @@ func TestEditableSourcesBeatArchivesBeforeModelRanking(t *testing.T) {
 	if loc := m.GetDefinition("read"); loc == nil || loc.URI != fileURI(path) {
 		t.Fatalf("archive model rank beat editable source: %#v", loc)
 	}
+	archiveURI := archiveEntryURI(fileURI(filepath.Join(root, "a.xetolib")), "specs.xeto")
+	for _, mode := range []Mode{ModeAuto, ModeDefs, ModeSpecs} {
+		m.SetMode(mode)
+		assertURIWinner(t, m, "read", archiveURI, m.workspaceFileSymbols[fileURI(path)]["read"])
+	}
 	// Among editable files, retain existing defs preference over Xeto and Fantom.
 	m.UpdateDocument(fileURI(filepath.Join(root, "zz.trio")), "name: read\nfunc\nsrc: () => null\n")
 	m.UpdateDocument(fileURI(filepath.Join(root, "0.xeto")), archiveText("read", "LooseSpec"))
 	if fn, _ := m.FindFunction("read"); fn.SourceID != "workspaceDefs" {
 		t.Fatalf("editable source-model ranking changed: %#v", fn)
 	}
+}
+
+func TestWorkspaceRemovalFallsBackWithoutMixingContracts(t *testing.T) {
+	workspace, external := t.TempDir(), t.TempDir()
+	workspaceArchive := filepath.Join(workspace, "library.xetolib")
+	externalArchive := filepath.Join(external, "library.xetolib")
+	writeTestArchive(t, workspaceArchive, map[string]string{"lib/funcs.xeto": archiveText("read", "WorkspaceArchiveSpec")})
+	writeTestArchive(t, externalArchive, map[string]string{"lib/funcs.xeto": archiveText("read", "ExternalArchiveSpec")})
+	m, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetWorkspaceRoots([]ScanRoot{{Path: workspace}})
+	m.SetExtraRoots([]ScanRoot{{Path: external}})
+	localURI := fileURI(filepath.Join(workspace, "local.xeto"))
+	externalURI := fileURI(filepath.Join(external, "external.xeto"))
+	m.UpdateDocument(externalURI, `+Funcs {
+ // External contract
+ read: Func { external: Number, checked: Bool "true", returns: Number }
+}`)
+	m.UpdateDocument(localURI, `+Funcs {
+ // Workspace contract
+ read: Func { mine: Str }
+}`)
+	for _, mode := range []Mode{ModeAuto, ModeDefs, ModeSpecs} {
+		m.SetMode(mode)
+		assertURIWinner(t, m, "read", externalURI, m.workspaceFileSymbols[localURI]["read"])
+		got, _ := m.FindFunctionForURI("read", externalURI)
+		if got.ReturnType != "" || len(got.ParamDefaults) != 0 || len(got.Params) != 1 {
+			t.Fatalf("workspace contract inherited cached/external metadata: %#v", got)
+		}
+	}
+	m.RemoveDocument(localURI)
+	workspaceArchiveURI := archiveEntryURI(fileURI(workspaceArchive), "lib/funcs.xeto")
+	assertURIWinner(t, m, "read", externalURI, m.workspaceFileSymbols[workspaceArchiveURI]["read"])
+	m.RemoveDocument(fileURI(workspaceArchive))
+	assertURIWinner(t, m, "read", externalURI, m.externalFileSymbols[externalURI]["read"])
+	m.RemoveDocument(externalURI)
+	externalArchiveURI := archiveEntryURI(fileURI(externalArchive), "lib/funcs.xeto")
+	assertURIWinner(t, m, "read", externalURI, m.externalFileSymbols[externalArchiveURI]["read"])
+	m.RemoveDocument(fileURI(externalArchive))
+	core, ok := m.coreSymbolLocked("read", externalURI)
+	if !ok {
+		t.Fatal("missing bundled fallback")
+	}
+	assertURIWinner(t, m, "read", externalURI, core)
 }
 
 func TestDefinitionDoesNotFallThroughLocationlessWinner(t *testing.T) {

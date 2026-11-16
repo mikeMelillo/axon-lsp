@@ -30,7 +30,7 @@
         },
         {
           "name": "constant.language.axon",
-          "match": "\\b(true|false|null|na|m)\\b"
+          "match": "\\b(true|false|null)\\b"
         }
       ]
     },

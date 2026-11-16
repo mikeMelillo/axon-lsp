@@ -51,7 +51,12 @@ commitments.
 
 ## Recent Notes
 
+- 0.5.1
+    - Treat `m` and `na` as ordinary Axon identifiers rather than marker literals, retaining callback scope in the QName-migration example and parenthesized/unparenthesized lambda headers
+
 - 0.5.0
+    - Make workspace functions consistently outrank external/archive and bundled definitions across lookup, completion, hover, signature help, and diagnostics; keep workspace Xeto functions available in every metadata mode
+    - Preserve lambda parameter scope when a body starts after a newline following `=>`, including returned dictionaries and nested callbacks in the full hypothesis/grid examples
     - Offer context-aware Func scaffold ghost-text previews for direct +Funcs members, with explicit acceptance, snippet tab stops, a disable setting, and command/completion fallbacks; no automatic insertion
     - Add host-Xeto brace diagnostics: unexpected closing braces while editing and unmatched opening braces on save, with declaration anchors where identifiable
     - Ignore quoted/comment/embedded metadata content and preserve valid bodyless signatures; full grammar validation and formatting remain deferred

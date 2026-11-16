@@ -414,7 +414,7 @@ func (p *expressionParser) parsePrefix() Expr {
 		return &LiteralExpr{Kind: token.Kind, Value: token.Text, Source: start}
 	case TokenKeyword:
 		switch token.Text {
-		case "true", "false", "null", "na", "m":
+		case "true", "false", "null":
 			p.consume()
 			return &LiteralExpr{Kind: TokenKeyword, Value: token.Text, Source: start}
 		case "if":
@@ -793,6 +793,15 @@ func (p *expressionParser) parseBlock() Expr {
 }
 
 func (p *expressionParser) parseLambdaBody() Expr {
+	// The arrow requires a body, which may start on a later line.
+	p.skipNewlines()
+	// Preserve enclosing delimiters during incomplete edits; consuming one
+	// here can make recovery swallow the statement after the callback.
+	if p.at(TokenEOF, "") || p.at(TokenOperator, ")") || p.at(TokenOperator, "]") ||
+		p.at(TokenOperator, "}") || p.at(TokenOperator, ",") || p.at(TokenOperator, ";") ||
+		p.atStop(map[string]bool{"end": true, "else": true, "catch": true}) {
+		return nil
+	}
 	if p.at(TokenKeyword, "do") {
 		return p.parseBlock()
 	}

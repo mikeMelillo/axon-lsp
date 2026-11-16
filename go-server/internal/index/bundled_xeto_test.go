@@ -90,8 +90,8 @@ func TestIgnoreBundledXetoCachePreservesIndexedSources(t *testing.T) {
 			}
 		}
 		for _, name := range []string{"localXeto", "localArchive"} {
-			if _, ok := m.FindFunction(name); ok != (mode != ModeDefs) {
-				t.Fatalf("unexpected baseline mode selection for %s", name)
+			if _, ok := m.FindFunction(name); !ok {
+				t.Fatalf("indexed workspace function hidden by mode: %s", name)
 			}
 		}
 		for _, ignore := range []bool{true, false} {

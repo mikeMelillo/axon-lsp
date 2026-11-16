@@ -256,8 +256,8 @@ func TestArchiveSourceModes(t *testing.T) {
 		m.SetMode(mode)
 		m.SetWorkspaceRoots([]ScanRoot{{Path: root}})
 		_, found := m.FindFunction("modeArchiveFunc")
-		if found != (mode != ModeDefs) || !m.HasSpecName("ModeSpec") {
-			t.Fatalf("archive changed mode semantics for %s", mode)
+		if !found || !m.HasSpecName("ModeSpec") {
+			t.Fatalf("workspace archive must remain available in mode %s", mode)
 		}
 		uri := archiveEntryURI(fileURI(filepath.Join(root, "library.xetolib")), "lib/specs.xeto")
 		for _, ignore := range []bool{false, true} {

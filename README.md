@@ -76,8 +76,9 @@ Notes:
 - `axonLsp.externalPaths` can point at a Haxall-style clone root; source folders must fall within that depth budget.
 - `axonLsp.haxallPaths` has been removed. Move its entries into `axonLsp.externalPaths` and remove the old setting. To preserve previous precedence, place the former Haxall paths before other external paths.
 - Multi-root indexing is disabled by default, so only the first VS Code workspace folder is scanned. Enabling it may increase startup time and memory usage for large workspaces.
-- If the same function exists in multiple places, requests prefer definitions in the current file, then workspace sources, then configured external roots, then the bundled core cache. Selected workspace folders form one index; there is no separate local/global workspace tier.
+- If the same function exists in multiple places, requests prefer the current editable workspace file, then other workspace editable sources, then workspace archives, then external sources, then the bundled core cache. Viewing an external file or archive never promotes it over workspace definitions. Selected workspace folders form one index; there is no separate local/global workspace tier.
 - Within the workspace, editable sources take precedence over `.xetolib` entries. The same rule applies within each external root. Unsaved edits update lookup, completions, hover, signature help, definitions, and diagnostics for open documents; closing a buffer restores its disk content or falls back to the remaining sources.
+- Indexed workspace functions remain available in every metadata mode, including `defs`. Modes still select bundled fallbacks and break source-model ties. Lookup and completion use the same winner and its entire contract; absent workspace defaults, return types, or documentation are not filled from lower-priority sources. Lexical parameters and local bindings still shadow indexed functions.
 - Within `axonLsp.externalPaths`, earlier paths take precedence when functions have the same name. These paths do not control the bundled cache.
 - Enable `axonLsp.ignoreBundledXetoCache` to exclude bundled Xeto metadata from function lookup, nominal ancestry, completions, hover, signature help, definitions, and diagnostic resolution in every mode. Changes apply without restarting the server and refresh diagnostics for open documents. Legacy bundled defs and intrinsic primitive checks remain available; this is not a workspace-only setting and does not remove bundled assets from the extension.
 - Enable VS Code's `editor.stickyScroll.enabled` setting to keep the current function declaration visible while scrolling through long bodies.
@@ -153,6 +154,12 @@ Required and defaulted lambda parameters can be mixed, for example
 including in Trio `src:` bodies. Trio signatures retain default source text while
 indexing plain parameter names; defaults are not evaluated or used to infer
 parameter types or validate local-callable arity.
+
+Lambda bodies may start on the next line after `=>`, including `return { ... }`,
+ordinary expressions, and `do` blocks. Parameters remain scoped through nested
+callbacks, including multiline `map` and `each` calls.
+Short names such as `m` and `na` are ordinary Axon identifiers, not marker
+literals; they work as lambda parameters, locals, and trap receivers.
 
 Dictionary marker/removal defaults such as `(infeed, date, opts: {-limit})`
 are supported: `limit` is a literal dictionary key, not a variable, and the

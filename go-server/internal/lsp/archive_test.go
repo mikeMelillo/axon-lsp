@@ -348,7 +348,7 @@ func TestArchiveSourcesNotificationAfterRescans(t *testing.T) {
 	}
 }
 
-func TestArchiveModeConfigurationRebuildsWorkspaceFunctions(t *testing.T) {
+func TestArchiveModeConfigurationPreservesWorkspaceFunctions(t *testing.T) {
 	root := t.TempDir()
 	writeLSPArchive(t, filepath.Join(root, "library.xetolib"), "modeArchiveFunc")
 	s := newWorkspaceTestServer(t, root)
@@ -356,8 +356,8 @@ func TestArchiveModeConfigurationRebuildsWorkspaceFunctions(t *testing.T) {
 	for _, mode := range []string{"defs", "specs", "defs", "auto"} {
 		writer := &archiveNotificationWriter{check: func() {
 			_, found := s.manager.FindFunction("modeArchiveFunc")
-			if found != (mode != "defs") {
-				t.Fatalf("notification before mode %s applied", mode)
+			if !found {
+				t.Fatalf("workspace archive hidden by mode %s", mode)
 			}
 		}}
 		s.writer = writer

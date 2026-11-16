@@ -34,8 +34,6 @@ func TestTemporalLiteralTypesAndSpans(t *testing.T) {
 		{"1.2e-3", "Number"},
 		{"5min", "Number"},
 		{"`fan://site/path`", "Uri"},
-		{"m", "Marker"},
-		{"na", "Marker"},
 		{"null", "None"},
 		{"false", "Bool"},
 	} {
