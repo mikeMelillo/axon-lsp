@@ -1,5 +1,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
+import { resolveProps } from './props';
+import { createResolutionView, ResolutionContext } from './resolution';
 import { registerFuncScaffold } from './scaffold';
 import { workspace, ExtensionContext, ExtensionMode, window, commands, env, Uri, TextDocument, EventEmitter, RelativePattern, FileSystemWatcher } from 'vscode';
 import {
@@ -10,8 +12,12 @@ import {
 } from 'vscode-languageclient/node';
 
 let client: LanguageClient | undefined;
+let showResolution: (() => Promise<void>) | undefined;
 
 export function activate(context: ExtensionContext) {
+    context.subscriptions.push(commands.registerCommand('axonLsp.showResolution', () => {
+        return showResolution?.() ?? window.showInformationMessage('Open an Axon, Trio, or Xeto source file to view its resolution.');
+    }));
     registerFuncScaffold(context, async (document, position) => {
         if (!client) { return false; }
         return client.sendRequest<boolean>('axonLsp/canScaffoldFunc', { textDocument: { uri: document.uri.toString() }, position });
@@ -41,8 +47,8 @@ function hasAxonDocumentOpen(): boolean {
 }
 
 function isAxonDocument(document: TextDocument): boolean {
-    return ['axon', 'xeto', 'fantom'].includes(document.languageId)
-        || /\.(axon|trio|xeto|fan)$/i.test(document.uri.path);
+    return ['axon', 'trio', 'xeto', 'fantom'].includes(document.languageId)
+        || /\.(axon|trio|xetod?|fan)$/i.test(document.uri.path);
 }
 
 function startLanguageClient(context: ExtensionContext): void {
@@ -64,7 +70,9 @@ function startLanguageClient(context: ExtensionContext): void {
         return;
     }
     outputChannel.appendLine(`Using server binary: ${serverBinary}`);
-    let settings = getServerSettings();
+    let activeDir = projectDirectory(window.activeTextEditor?.document);
+    let resolution = readProjectResolution(activeDir);
+    let settings = resolution.settings;
     logWorkspaceIndexWarning(outputChannel, settings.indexAllWorkspaceFolders);
 
     // 3. Server options: how to launch the Go process
@@ -83,7 +91,9 @@ function startLanguageClient(context: ExtensionContext): void {
         // Must match the language ID in package.json
         documentSelector: [
             { scheme: 'file', language: 'axon' },
+            { scheme: 'file', language: 'trio' },
             { scheme: 'file', language: 'xeto' },
+            { scheme: 'axon-ext', pattern: '**/*.xeto' },
             { scheme: 'file', language: 'fantom' },
             { scheme: 'file', pattern: '**/*.fan' },
             { scheme: 'file', pattern: '**/*.xeto' }
@@ -120,6 +130,22 @@ function startLanguageClient(context: ExtensionContext): void {
         }
     });
     const clientReady = languageClient.start();
+    const resolutionView = createResolutionView(context, () => {
+        const active = window.activeTextEditor?.document;
+        const document = active && (active.uri.scheme === 'file' || active.uri.scheme === 'axon-ext') && isAxonDocument(active)
+            ? active : undefined;
+        return {
+            document, directory: activeDir, configuredPaths: resolution.configuredPaths, props: resolution.props,
+            hasWorkspace: Boolean(workspace.workspaceFolders?.length), bundled: !settings.ignoreBundledXetoCache
+        };
+    }, async document => {
+        await clientReady;
+        return languageClient.sendRequest<ResolutionContext | null>('axonLsp/resolutionContext', {
+            textDocument: { uri: document.uri.toString() }
+        });
+    });
+    showResolution = resolutionView.show;
+    resolutionView.refresh();
     context.subscriptions.push(workspace.registerTextDocumentContentProvider('axon-ext', {
         onDidChange: sourceChanges.event,
         provideTextDocumentContent: async uri => {
@@ -282,6 +308,44 @@ function startLanguageClient(context: ExtensionContext): void {
         }
     }
     updateExternalWatchers();
+    let propsWatchers: FileSystemWatcher[] = [];
+    function refreshProps(): void {
+        resolution = readProjectResolution(activeDir);
+        const next = resolution.settings;
+        if (JSON.stringify(settings.externalPaths) !== JSON.stringify(next.externalPaths)) {
+            settings = next;
+            updateExternalWatchers();
+            void languageClient.sendNotification('workspace/didChangeConfiguration', { settings });
+        }
+        watchProps();
+        resolutionView.refresh();
+    }
+    function watchProps(): void {
+        propsWatchers.forEach(w => w.dispose());
+        propsWatchers = resolution.props.watchDirs.map(dir => {
+            const watcher = workspace.createFileSystemWatcher(new RelativePattern(Uri.file(dir), '{fan,xeto}.props'));
+            watcher.onDidCreate(refreshProps);
+            watcher.onDidChange(refreshProps);
+            watcher.onDidDelete(refreshProps);
+            return watcher;
+        });
+    }
+    watchProps();
+    context.subscriptions.push(window.onDidChangeActiveTextEditor(editor => {
+        const dir = projectDirectory(editor?.document);
+        // Following a definition into an archive or external checkout should
+        // retain the project that supplied that library.
+        if (!dir || dir === activeDir || settings.externalPaths.some(root => {
+            const relative = path.relative(root, dir);
+            return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+        })) {
+            resolutionView.refresh();
+            return;
+        }
+        activeDir = dir;
+        refreshProps();
+    }));
+    context.subscriptions.push({ dispose: () => propsWatchers.forEach(w => w.dispose()) });
     context.subscriptions.push({ dispose: () => {
         watchersDisposed = true;
         if (reconcileTimer) {
@@ -299,8 +363,11 @@ function startLanguageClient(context: ExtensionContext): void {
             return;
         }
         const previousSettings = settings;
-        settings = getServerSettings();
+        resolution = readProjectResolution(activeDir);
+        settings = resolution.settings;
         updateExternalWatchers();
+        watchProps();
+        resolutionView.refresh();
         if (!previousSettings.indexAllWorkspaceFolders && settings.indexAllWorkspaceFolders) {
             logWorkspaceIndexWarning(outputChannel, true);
         }
@@ -309,8 +376,12 @@ function startLanguageClient(context: ExtensionContext): void {
         });
     }));
     context.subscriptions.push(workspace.onDidChangeWorkspaceFolders(() => {
-        settings = getServerSettings();
+        activeDir = projectDirectory(window.activeTextEditor?.document) ?? activeDir;
+        resolution = readProjectResolution(activeDir);
+        settings = resolution.settings;
         updateExternalWatchers();
+        watchProps();
+        resolutionView.refresh();
         void languageClient.sendNotification('workspace/didChangeConfiguration', { settings });
         logWorkspaceIndexWarning(outputChannel, settings.indexAllWorkspaceFolders);
     }));
@@ -332,16 +403,31 @@ interface ServerSettings {
     warnMissingArguments: boolean;
 }
 
-function getServerSettings(): ServerSettings {
+function readProjectResolution(activeDir?: string) {
     const config = workspace.getConfiguration('axonLsp');
     const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
-    return {
-        externalPaths: normalizeConfiguredPaths(config.get<string[]>('externalPaths', []), workspaceRoot),
-        indexAllWorkspaceFolders: config.get<boolean>('indexAllWorkspaceFolders', false),
+    const indexAllWorkspaceFolders = config.get<boolean>('indexAllWorkspaceFolders', false);
+    const configuredPaths = normalizeConfiguredPaths(config.get<string[]>('externalPaths', []), workspaceRoot);
+    const props = propsContext(indexAllWorkspaceFolders, activeDir);
+    const settings: ServerSettings = {
+        externalPaths: [...new Set([...configuredPaths, ...props.roots])],
+        indexAllWorkspaceFolders,
         mode: config.get<string>('mode', 'auto'),
         ignoreBundledXetoCache: config.get<boolean>('ignoreBundledXetoCache', false),
         warnMissingArguments: config.get<boolean>('warnMissingArguments', true)
     };
+    return { settings, configuredPaths, props };
+}
+
+function projectDirectory(active?: TextDocument): string | undefined {
+    return active?.uri.scheme === 'file' && isAxonDocument(active) ? path.dirname(active.uri.fsPath) : undefined;
+}
+
+function propsContext(all: boolean, activeDir?: string) {
+    const folders = workspace.workspaceFolders ?? [];
+    const dirs = (all ? folders : folders.slice(0, 1)).map(folder => folder.uri.fsPath);
+    if (activeDir) dirs.unshift(activeDir);
+    return resolveProps(dirs);
 }
 
 function logWorkspaceIndexWarning(outputChannel: { appendLine(value: string): void }, enabled: boolean): void {

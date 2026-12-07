@@ -80,18 +80,27 @@ type DocumentSymbol struct {
 }
 
 type WorkspaceSymbol struct {
-	Name     string   `json:"name"`
-	Kind     int      `json:"kind"`
-	Location Location `json:"location"`
-	Detail   string   `json:"detail,omitempty"`
+	ContainerName string   `json:"containerName,omitempty"`
+	Name          string   `json:"name"`
+	Kind          int      `json:"kind"`
+	Location      Location `json:"location"`
+	Detail        string   `json:"detail,omitempty"`
 }
 
 type CompletionItem struct {
-	Label         string      `json:"label"`
-	SortText      string      `json:"sortText,omitempty"`
-	Kind          int         `json:"kind,omitempty"`
-	Detail        string      `json:"detail,omitempty"`
-	Documentation interface{} `json:"documentation,omitempty"`
+	Label         string          `json:"label"`
+	InsertText    string          `json:"insertText,omitempty"`
+	FilterText    string          `json:"filterText,omitempty"`
+	SortText      string          `json:"sortText,omitempty"`
+	Kind          int             `json:"kind,omitempty"`
+	Detail        string          `json:"detail,omitempty"`
+	Documentation interface{}     `json:"documentation,omitempty"`
+	TextEdit      *CompletionEdit `json:"textEdit,omitempty"`
+}
+
+type CompletionEdit struct {
+	Range   Range  `json:"range"`
+	NewText string `json:"newText"`
 }
 
 type CompletionList struct {
@@ -125,7 +134,13 @@ type SignatureHelp struct {
 }
 
 type Diagnostic struct {
-	Range    Range  `json:"range"`
-	Message  string `json:"message"`
-	Severity int    `json:"severity"`
+	RelatedInformation []RelatedInformation `json:"relatedInformation,omitempty"`
+	Range              Range                `json:"range"`
+	Message            string               `json:"message"`
+	Severity           int                  `json:"severity"`
+}
+
+type RelatedInformation struct {
+	Location Location `json:"location"`
+	Message  string   `json:"message"`
 }

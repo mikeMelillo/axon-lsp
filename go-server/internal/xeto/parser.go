@@ -4,10 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/mikeMelillo/axon-lsp/go-server/internal/lexer"
 )
 
 func ParseFile(path string) map[string]ParsedFunction {
@@ -44,486 +43,232 @@ type ParsedFunction struct {
 	Embedded      *EmbeddedAxonRegion
 }
 
-var funcDeclPattern = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*Func\b`)
-var specDeclPattern = regexp.MustCompile(`^([A-Z][A-Za-z0-9_]*)\s*:`)
+// ParseSpecNames returns spec declarations from the shared host model.
+func ParseSpecNames(content string) map[string]struct{} { return ParseDocument(content).SpecNames() }
 
-// ParseSpecNames returns top-level Xeto spec names declared in source.
-func ParseSpecNames(content string) map[string]struct{} {
+func (d *Document) SpecNames() map[string]struct{} {
 	names := map[string]struct{}{}
-	for _, line := range strings.Split(lexer.MaskComments(content).Text, "\n") {
-		if match := specDeclPattern.FindStringSubmatch(line); match != nil {
-			names[match[1]] = struct{}{}
+	for _, m := range d.Members {
+		name := d.Text(m.Name)
+		_, column := d.Position(m.Name.Start)
+		if !m.Mixin && !m.Instance && column == 0 && typeNameToken(name) {
+			names[name] = struct{}{}
 		}
 	}
 	return names
 }
 
 func ParseURIContent(uri, content string) map[string]ParsedFunction {
-	masked := lexer.MaskComments(content)
-	lines := strings.Split(masked.Text, "\n")
-	originalLines := strings.Split(content, "\n")
-	found := make(map[string]ParsedFunction)
-	inFuncs := false
-	funcsDepth := 0
-	pendingDoc := []string{}
+	return ParseDocument(content).Functions(uri)
+}
 
-	for i := 0; i < len(lines); i++ {
-		line := lines[i]
-		originalLine := originalLines[i]
-		trimmed := strings.TrimSpace(line)
-		originalTrimmed := strings.TrimSpace(originalLine)
-		if trimmed == "" && strings.HasPrefix(originalTrimmed, "//") {
-			pendingDoc = append(pendingDoc, strings.TrimSpace(strings.TrimPrefix(originalTrimmed, "//")))
-			continue
-		}
-		if trimmed == "" {
-			if len(pendingDoc) > 0 {
-				pendingDoc = append(pendingDoc, "")
-			}
-			continue
-		}
-
-		if !inFuncs {
-			if strings.Contains(line, "+Funcs") {
-				inFuncs = true
-				funcsDepth = countBraceDelta(line)
-				if funcsDepth <= 0 {
-					funcsDepth = 1
-				}
-			}
-			pendingDoc = nil
-			continue
-		}
-
-		if match := funcDeclPattern.FindStringSubmatch(line); match != nil {
-			name := match[1]
-			nameChar := strings.Index(line, name)
-			originalBlock, maskedBlock, endLine, endChar := captureFuncBlock(lines, originalLines, i)
-			params, paramTypes, paramDefaults, argsStr, returnType, embedded := parseFuncSignature(originalBlock, maskedBlock, i)
-			doc := strings.TrimSpace(strings.Join(cleanDocLines(pendingDoc), "\n"))
-			found[name] = ParsedFunction{
-				Name:          name,
-				Doc:           doc,
-				ArgsStr:       argsStr,
-				Params:        params,
-				ParamTypes:    paramTypes,
-				ParamDefaults: paramDefaults,
-				ReturnType:    returnType,
-				URI:           uri,
-				StartLine:     i,
-				StartChar:     max(nameChar, 0),
-				EndLine:       endLine,
-				EndChar:       endChar,
-				Embedded:      embedded,
-			}
-			pendingDoc = nil
-			i = endLine
-			funcsDepth += countBraceDelta(maskedBlock)
-			continue
-		}
-
-		funcsDepth += countBraceDelta(line)
-		if funcsDepth <= 0 {
-			inFuncs = false
-			funcsDepth = 0
-		}
-		pendingDoc = nil
-	}
-
+func (d *Document) Functions(uri string) map[string]ParsedFunction {
+	found := map[string]ParsedFunction{}
+	d.eachFunction(func(m Member) bool {
+		fn := d.function(uri, m)
+		found[fn.Name] = fn
+		return true
+	})
 	return found
 }
 
+func (d *Document) eachFunction(visit func(Member) bool) {
+	for _, m := range d.Members {
+		if !m.Mixin || d.Text(m.Name) != "Funcs" || m.Body < 0 {
+			continue
+		}
+		for _, f := range d.Blocks[m.Body].Members {
+			if d.isFunc(f) && !visit(f) {
+				return
+			}
+		}
+	}
+}
+
+func (d *Document) function(uri string, f Member) ParsedFunction {
+	name := d.Text(f.Name)
+	line, col := d.Position(f.Name.Start)
+	endLine, endCol := d.Position(f.Range.End)
+	fn := ParsedFunction{Name: name, URI: uri, Doc: d.leadingDoc(f.Range.Start), StartLine: line, StartChar: col, EndLine: endLine, EndChar: endCol, ArgsStr: "()"}
+	start := sort.Search(len(d.tokens), func(i int) bool { return d.tokens[i].offset >= f.Range.Start })
+	for i := start; i < len(d.tokens); i++ {
+		t := d.tokens[i]
+		if t.offset >= f.Range.End {
+			break
+		}
+		if d.isAxonToken(i) {
+			meta := d.parents[i]
+			if meta >= 0 && (d.Blocks[meta].Parent == f.Body && f.Body >= 0 || containsBlock(f.Metadata, meta)) {
+				fn.Embedded = d.axonRegion(i)
+				break
+			}
+		}
+	}
+	if f.Body < 0 {
+		return fn
+	}
+	body := d.Blocks[f.Body]
+	fn.Params = []string{}
+	fn.ParamTypes = map[string]string{}
+	fn.ParamDefaults = map[string]string{}
+	// Read signature slots from members, skipping free-standing metadata.
+	for _, m := range body.Members {
+		if m.Marker {
+			continue
+		}
+		d.addParameter(&fn, m)
+	}
+	if len(fn.Params) > 0 {
+		labels := make([]string, 0, len(fn.Params))
+		for _, name := range fn.Params {
+			label := name + ": " + fn.ParamTypes[name]
+			if value, ok := fn.ParamDefaults[name]; ok {
+				label += " = " + value
+			}
+			labels = append(labels, label)
+		}
+		fn.ArgsStr = "(" + strings.Join(labels, ", ") + ")"
+	}
+	return fn
+}
+
+func containsBlock(blocks []int, index int) bool {
+	for _, i := range blocks {
+		if i == index {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Document) withoutComments(r Range) string {
+	result := []byte(d.Text(r))
+	for _, comment := range d.comments {
+		for i := max(r.Start, comment.Start); i < min(r.End, comment.End); i++ {
+			if result[i-r.Start] != '\n' {
+				result[i-r.Start] = ' '
+			}
+		}
+	}
+	return string(result)
+}
+
 func FindEmbeddedAxonRegion(uri, content string, line, character int) (*ParsedFunction, *EmbeddedAxonRegion, bool) {
-	parsed := ParseURIContent(uri, content)
-	for _, fn := range parsed {
-		if fn.Embedded == nil {
-			continue
-		}
-		region := fn.Embedded
-		if line < region.StartLine || line > region.EndLine {
-			continue
-		}
-		if line == region.StartLine && character < 0 {
-			continue
-		}
-		fnCopy := fn
-		return &fnCopy, region, true
-	}
-	if region, ok := fallbackEmbeddedRegion(content, line); ok {
-		return nil, region, true
-	}
-	return nil, nil, false
+	return ParseDocument(content).EmbeddedAt(uri, line, character)
 }
 
-func fallbackEmbeddedRegion(content string, targetLine int) (*EmbeddedAxonRegion, bool) {
-	lines := strings.Split(lexer.MaskComments(content).Text, "\n")
-	originalLines := strings.Split(content, "\n")
-	start := -1
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.Contains(trimmed, "<axon:---") {
-			start = i + 1
-			continue
-		}
-		if start >= 0 && strings.Contains(trimmed, "--->") {
-			end := i - 1
-			if targetLine >= start && targetLine <= end {
-				return &EmbeddedAxonRegion{Text: strings.Join(originalLines[start:i], "\n"), StartLine: start, EndLine: end}, true
-			}
-			start = -1
-		}
+func (d *Document) EmbeddedAt(uri string, line, character int) (*ParsedFunction, *EmbeddedAxonRegion, bool) {
+	if character < 0 || line <= 0 || line >= len(d.lines) {
+		return nil, nil, false
 	}
-	return nil, false
+	offset := d.lines[line]
+	i := sort.Search(len(d.tokens), func(i int) bool { return d.tokens[i].end() >= offset })
+	if i == len(d.tokens) || !d.isAxonToken(i) {
+		return nil, nil, false
+	}
+	region := d.axonRegion(i)
+	if region == nil || line < region.StartLine || line > region.EndLine {
+		return nil, nil, false
+	}
+	var owner *ParsedFunction
+	d.eachFunction(func(f Member) bool {
+		if offset < f.Range.Start || offset >= f.Range.End {
+			return true
+		}
+		fn := d.function(uri, f)
+		if fn.Embedded == nil || fn.Embedded.StartLine != region.StartLine {
+			return true
+		}
+		owner = &fn
+		return false
+	})
+	return owner, region, true
 }
 
-func captureFuncBlock(lines, originalLines []string, start int) (string, string, int, int) {
-	var originalBuilder strings.Builder
-	var maskedBuilder strings.Builder
-	for i := start; i < len(lines); i++ {
-		line := lines[i]
-		if i > start {
-			originalBuilder.WriteByte('\n')
-			maskedBuilder.WriteByte('\n')
-		}
-		originalBuilder.WriteString(originalLines[i])
-		maskedBuilder.WriteString(line)
-		structural := structuralText(maskedBuilder.String())
-		depth := 0
-		for end, c := range structural {
-			if c == '{' {
-				depth++
-			} else if c == '}' {
-				depth--
-				if depth == 0 {
-					lineStart := strings.LastIndex(structural[:end], "\n") + 1
-					return originalBuilder.String()[:end+1], maskedBuilder.String()[:end+1], i, end - lineStart + 1
+func (d *Document) isAxonToken(i int) bool {
+	return i >= 2 && d.tokens[i].heredoc && d.tokens[i-2].text == "axon" && d.tokens[i-1].text == ":"
+}
+
+func (d *Document) axonRegion(i int) *EmbeddedAxonRegion {
+	t := d.tokens[i]
+	start := t.line + 1
+	if start >= len(d.lines) {
+		return nil
+	}
+	end, _ := d.Position(t.end())
+	if t.closed {
+		end--
+	}
+	if end < start {
+		return nil
+	}
+	stop := t.end()
+	if t.closed {
+		stop = d.lines[end+1] - 1
+	}
+	return &EmbeddedAxonRegion{Text: d.Source[d.lines[start]:stop], StartLine: start, EndLine: end}
+}
+
+func (d *Document) addParameter(fn *ParsedFunction, member Member) {
+	name := d.Text(member.Name)
+	typeName := strings.TrimSpace(d.withoutComments(member.Type.Range))
+	if member.Body >= 0 {
+		body := d.withoutComments(d.Blocks[member.Body].Range)
+		typeName = strings.TrimSpace(typeName + " " + body)
+	}
+	literalDefault := d.Text(member.Value)
+	var axonDefault *string
+	for _, idx := range member.Metadata {
+		for _, meta := range d.Blocks[idx].Members {
+			switch d.Text(meta.Name) {
+			case "val":
+				if literalDefault == "" {
+					literalDefault = d.Text(meta.Value)
+				}
+			case "maybe":
+				if meta.Marker && !strings.HasSuffix(typeName, "?") {
+					typeName += "?"
+				}
+			case "axon":
+				if decoded, err := strconv.Unquote(d.Text(meta.Value)); err == nil {
+					axonDefault = &decoded
 				}
 			}
 		}
 	}
-	last := len(lines) - 1
-	return originalBuilder.String(), maskedBuilder.String(), last, len(lines[last])
-}
+	if typeName == "" {
+		return
+	}
 
-func parseFuncSignature(originalBlock, maskedBlock string, blockStartLine int) ([]string, map[string]string, map[string]string, string, string, *EmbeddedAxonRegion) {
-	structural := structuralText(maskedBlock)
-	bodyStart := strings.Index(structural, "{")
-	bodyEnd := strings.LastIndex(structural, "}")
-	if bodyStart < 0 || bodyEnd <= bodyStart {
-		return nil, nil, nil, "()", "", nil
+	if name == "returns" {
+		fn.ReturnType = typeName
+		return
 	}
-	maskedBody := maskedBlock[bodyStart+1 : bodyEnd]
-	originalBody := originalBlock[bodyStart+1 : bodyEnd]
-	bodyLine := blockStartLine + strings.Count(maskedBlock[:bodyStart+1], "\n")
-	lines := strings.Split(maskedBody, "\n")
-	originalLines := strings.Split(originalBody, "\n")
-	inAxon := false
-	params := []string{}
-	paramTypes := map[string]string{}
-	paramDefaults := map[string]string{}
-	signatureLines := []string{}
-	argLabels := []string{}
-	returnType := ""
-	bodyLines := []string{}
-	bodyStartLine := -1
-	bodyEndLine := -1
-	for idx, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		originalLine := originalLines[idx]
-		if line == "" {
-			if inAxon {
-				bodyLines = append(bodyLines, originalLine)
+	fn.Params = append(fn.Params, name)
+	fn.ParamTypes[name] = typeName
+	if decoded, err := strconv.Unquote(literalDefault); literalDefault != "" && err == nil {
+		// Normalize only known scalar encodings. Other defaults retain
+		// their typed Xeto spelling for display; none are evaluated.
+		text := typeName + " " + literalDefault
+		switch strings.TrimPrefix(typeName, "sys::") {
+		case "Bool":
+			if decoded == "true" || decoded == "false" {
+				text = decoded
 			}
-			continue
-		}
-		if strings.HasPrefix(line, "<axon:---") {
-			inAxon = true
-			bodyStartLine = bodyLine + idx + 1
-			continue
-		}
-		if inAxon {
-			if strings.HasPrefix(line, "--->") {
-				inAxon = false
-				bodyEndLine = bodyLine + idx - 1
-				continue
-			}
-			bodyLines = append(bodyLines, originalLine)
-			continue
-		}
-		signatureLines = append(signatureLines, rawLine)
-	}
-	for _, token := range splitSignatureTokens(strings.Join(signatureLines, "\n")) {
-		name, value, ok := parseSlot(token)
-		if !ok {
-			continue
-		}
-		typeName, metadata := splitSlotMetadata(value)
-		// A scalar value following a type is Xeto's own val default, not
-		// part of the type name. Only this slot's explicit value is used.
-		var literalDefault string
-		if quote := strings.IndexByte(typeName, '"'); quote >= 0 {
-			literalDefault = strings.TrimSpace(typeName[quote:])
-			typeName = strings.TrimSpace(typeName[:quote])
-		}
-		for _, meta := range splitSignatureTokens(metadata) {
-			if key, text, ok := parseSlot(meta); ok && key == "val" && literalDefault == "" {
-				literalDefault = text
+		case "Str":
+			text = strconv.Quote(decoded)
+		case "Number", "Int", "Float":
+			text = typeName + " " + literalDefault
+			if scalarNumberDefault.MatchString(decoded) {
+				text = decoded
 			}
 		}
-		for _, meta := range splitSignatureTokens(metadata) {
-			if strings.TrimSpace(meta) == "maybe" && !strings.HasSuffix(typeName, "?") {
-				typeName += "?"
-			}
-		}
-		if name == "returns" {
-			returnType = typeName
-			continue
-		}
-		params = append(params, name)
-		paramTypes[name] = typeName
-		label := name + ": " + typeName
-		if decoded, err := strconv.Unquote(literalDefault); literalDefault != "" && err == nil {
-			// Normalize only known scalar encodings. Other defaults retain
-			// their typed Xeto spelling for display; none are evaluated.
-			text := typeName + " " + literalDefault
-			switch strings.TrimPrefix(typeName, "sys::") {
-			case "Bool":
-				if decoded == "true" || decoded == "false" {
-					text = decoded
-				}
-			case "Str":
-				text = strconv.Quote(decoded)
-			case "Number", "Int", "Float":
-				text = typeName + " " + literalDefault
-				if scalarNumberDefault.MatchString(decoded) {
-					text = decoded
-				}
-			}
-			paramDefaults[name] = text
-		}
-		if metadata != "" {
-			for _, meta := range splitSignatureTokens(metadata) {
-				key, source, ok := parseSlot(meta)
-				if ok && key == "axon" {
-					if decoded, err := strconv.Unquote(source); err == nil {
-						paramDefaults[name] = decoded
-					}
-				}
-			}
-		}
-		if text, found := paramDefaults[name]; found {
-			label += " = " + text
-		}
-		argLabels = append(argLabels, label)
+		fn.ParamDefaults[name] = text
 	}
-	argsStr := "()"
-	if len(argLabels) > 0 {
-		argsStr = "(" + strings.Join(argLabels, ", ") + ")"
+	if axonDefault != nil {
+		fn.ParamDefaults[name] = *axonDefault
 	}
-	var region *EmbeddedAxonRegion
-	if bodyStartLine >= 0 {
-		if bodyEndLine < bodyStartLine {
-			bodyEndLine = bodyStartLine + len(bodyLines) - 1
-		}
-		region = &EmbeddedAxonRegion{Text: strings.Join(bodyLines, "\n"), StartLine: bodyStartLine, EndLine: bodyEndLine}
-	}
-	return params, paramTypes, paramDefaults, argsStr, returnType, region
-}
-
-func splitSignatureTokens(line string) []string {
-	result := []string{}
-	start, depth := 0, 0
-	var quote byte
-	escaped := false
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if quote != 0 {
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '"' || c == '\'' || c == '`' {
-			quote = c
-			continue
-		}
-		switch c {
-		case '<', '{', '[', '(':
-			depth++
-		case '>', '}', ']', ')':
-			depth--
-		case ',', '\n':
-			if depth == 0 {
-				if part := strings.TrimSpace(line[start:i]); part != "" {
-					result = append(result, part)
-				}
-				start = i + 1
-			}
-		}
-	}
-	if part := strings.TrimSpace(line[start:]); part != "" {
-		result = append(result, part)
-	}
-	return result
-}
-
-// Metadata is not part of the declared type, including for structured types.
-func splitSlotMetadata(value string) (string, string) {
-	depth := 0
-	var quote byte
-	escaped := false
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if quote != 0 {
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '"' || c == '\'' || c == '`' {
-			quote = c
-			continue
-		}
-		switch c {
-		case '{', '[', '(':
-			depth++
-		case '}', ']', ')':
-			depth--
-		case '<':
-			if depth == 0 {
-				// A scalar default may follow the metadata block.
-				level := 1
-				var quoted byte
-				for j := i + 1; j < len(value); j++ {
-					c := value[j]
-					if quoted != 0 {
-						if c == '\\' {
-							j++
-							continue
-						}
-						if c == quoted {
-							quoted = 0
-						}
-						continue
-					}
-					if c == '"' || c == '\'' || c == '`' {
-						quoted = c
-						continue
-					}
-					if c == '<' {
-						level++
-					}
-					if c == '>' {
-						level--
-					}
-					if level == 0 {
-						return strings.TrimSpace(value[:i] + " " + value[j+1:]), strings.TrimSpace(value[i+1 : j])
-					}
-				}
-				return strings.TrimSpace(value[:i]), strings.TrimSpace(value[i+1:])
-			}
-		}
-	}
-	return strings.TrimSpace(value), ""
-}
-
-func parseSlot(token string) (string, string, bool) {
-	parts := strings.SplitN(token, ":", 2)
-	if len(parts) != 2 {
-		return "", "", false
-	}
-	name := strings.TrimSpace(parts[0])
-	value := strings.TrimSpace(parts[1])
-	if !regexpSlotName.MatchString(name) || value == "" {
-		return "", "", false
-	}
-	return name, value, true
 }
 
 var regexpSlotName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var scalarNumberDefault = regexp.MustCompile(`^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)
-
-func cleanDocLines(lines []string) []string {
-	cleaned := make([]string, 0, len(lines))
-	for _, line := range lines {
-		if line == "" && len(cleaned) > 0 && cleaned[len(cleaned)-1] == "" {
-			continue
-		}
-		cleaned = append(cleaned, line)
-	}
-	for len(cleaned) > 0 && cleaned[0] == "" {
-		cleaned = cleaned[1:]
-	}
-	for len(cleaned) > 0 && cleaned[len(cleaned)-1] == "" {
-		cleaned = cleaned[:len(cleaned)-1]
-	}
-	return cleaned
-}
-
-func countBraceDelta(content string) int {
-	content = structuralText(content)
-	return strings.Count(content, "{") - strings.Count(content, "}")
-}
-
-// Preserve offsets while hiding strings and metadata from structural brace scans.
-func structuralText(content string) string {
-	masked := []byte(content)
-	var quote byte
-	escaped, inline := false, false
-	depth := 0
-	for i := 0; i < len(content); i++ {
-		c := content[i]
-		hide := quote != 0 || depth > 0
-		if inline {
-			if quote != 0 {
-				if escaped {
-					escaped = false
-				} else if c == '\\' {
-					escaped = true
-				} else if c == quote {
-					quote = 0
-				}
-			} else if c == '"' || c == '\'' || c == '`' {
-				quote = c
-			} else if strings.HasPrefix(content[i:], "--->") {
-				inline = false
-			}
-		} else if quote != 0 {
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == quote {
-				quote = 0
-			}
-		} else if c == '"' || c == '\'' || c == '`' {
-			quote, hide = c, true
-		} else if c == '<' {
-			depth++
-			hide = true
-		} else if c == '>' && depth > 0 {
-			depth--
-		} else if depth > 0 && strings.HasPrefix(content[i:], "---") {
-			inline = true
-		}
-		if hide && c != '\n' {
-			masked[i] = ' '
-		}
-	}
-	return string(masked)
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

@@ -154,6 +154,7 @@ type serverInfo struct {
 }
 
 type serverCapabilities struct {
+	SemanticTokensProvider    map[string]any          `json:"semanticTokensProvider,omitempty"`
 	TextDocumentSync          textDocumentSyncOptions `json:"textDocumentSync"`
 	DefinitionProvider        bool                    `json:"definitionProvider"`
 	HoverProvider             bool                    `json:"hoverProvider"`

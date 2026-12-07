@@ -466,17 +466,17 @@ src:
 static Dict myAxonFunc(Dict arg1) {
 }
 `)
-	results := mgr.GetWorkspaceSymbols("func")
+	results := mgr.GetWorkspaceSymbols("myAxonFunc")
 	if len(results) != 1 || results[0].Name != "myAxonFunc" {
 		t.Fatalf("unexpected workspace symbols for query func: %#v", results)
 	}
-	results = mgr.GetWorkspaceSymbols("ban")
+	results = mgr.GetWorkspaceSymbols("bananaPhone")
 	if len(results) != 1 || results[0].Name != "bananaPhone" {
 		t.Fatalf("unexpected workspace symbols for query ban: %#v", results)
 	}
 }
 
-func TestWorkspaceSymbolsDoNotIncludeCoreFunctions(t *testing.T) {
+func TestWorkspaceSymbolsIncludeCoreFunctions(t *testing.T) {
 	t.Parallel()
 	mgr, err := NewManager()
 	if err != nil {
@@ -485,9 +485,10 @@ func TestWorkspaceSymbolsDoNotIncludeCoreFunctions(t *testing.T) {
 	results := mgr.GetWorkspaceSymbols("read")
 	for _, item := range results {
 		if item.Name == "read" {
-			t.Fatalf("did not expect core symbol in workspace results: %#v", results)
+			return
 		}
 	}
+	t.Fatal("missing bundled read function in workspace search")
 }
 
 func TestWorkspaceSymbolsPreferPrefixMatches(t *testing.T) {

@@ -13,20 +13,32 @@
     {
       "include": "#comments"
     },
+    { "name": "constant.other.date.axon", "match": "\\b\\d{4}-\\d{2}-\\d{2}\\b" },
+    { "name": "constant.other.time.axon", "match": "\\b\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?\\b" },
     {
       "include": "#numbers"
-    }
+    },
+    { "name": "constant.other.symbol.axon", "match": "\\^[a-zA-Z_][\\w:.-]*" },
+    { "name": "entity.name.function.axon", "match": "\\b[a-zA-Z_]\\w*(?=\\s*\\()" },
+    { "name": "variable.parameter.axon", "match": "\\b[a-zA-Z_]\\w*(?=\\s*=>)" },
+    { "name": "keyword.operator.axon", "match": "[&|]", "captures": { "0": { "name": "keyword.control.operator.axon" } } },
+    { "name": "keyword.operator.axon", "match": "<=>|=>|->|==|!=|<=|>=|:=|\\.\\.|[+*/=<>%!-]" },
+    { "name": "variable.other.axon", "match": "\\b[a-zA-Z_]\\w*\\b" }
   ],
   "repository": {
     "keywords": {
       "patterns": [
+        {
+          "name": "keyword.control.logical.axon",
+          "match": "\\b(?:and|or|not)\\b"
+        },
         {
           "name": "keyword.control.axon",
           "match": "\\b(if|else|do|end|return|catch|throw|try)\\b"
         },
         {
           "name": "keyword.declaration.axon",
-          "match": "\\b(def|defcomp)\\b"
+          "match": "\\b(def|defcomp|deflinks)\\b"
         },
         {
           "name": "constant.language.axon",
@@ -36,10 +48,12 @@
     },
     "strings": {
       "patterns": [
+        { "name": "string.quoted.triple.axon", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "name": "constant.character.escape.axon", "match": "\\\\." }] },
+        { "name": "string.quoted.raw.axon", "begin": "\\br\"", "end": "\"|$" },
         {
           "name": "string.quoted.double.axon",
           "begin": "\"",
-          "end": "\"",
+          "end": "\"|$",
           "patterns": [
             {
               "name": "constant.character.escape.axon",
@@ -79,7 +93,8 @@
     },
     "numbers": {
       "name": "constant.numeric.axon",
-      "match": "\\b[0-9]+(\\.[0-9]+)?([a-zA-Z]+|%)?\\b"
+      "match": "\\b(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)([%°µa-zA-Z][\\w°µ²³]*)?",
+      "captures": { "2": { "name": "support.type.unit.axon" } }
     }
   },
   "scopeName": "source.axon"

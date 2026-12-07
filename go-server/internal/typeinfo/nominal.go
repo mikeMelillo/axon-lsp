@@ -34,6 +34,8 @@ type Declaration struct {
 
 type Document struct {
 	URI          string        `json:"uri"`
+	Sites        []Site        `json:"sites,omitempty"`
+	Slots        []Slot        `json:"slots,omitempty"`
 	Types        []Declaration `json:"types,omitempty"`
 	Manifest     bool          `json:"manifest,omitempty"`
 	Dependencies []string      `json:"dependencies,omitempty"`
@@ -58,6 +60,7 @@ type Bundle struct {
 
 type library struct {
 	Library
+	sites    map[string][]SymbolSite
 	types    map[string][]declared
 	imports  []string
 	complete bool
@@ -77,9 +80,12 @@ type Catalog struct {
 func NewCatalog(candidates []Library) *Catalog {
 	c := &Catalog{selected: map[string][]*library{}, contexts: map[string]*library{}}
 	for _, candidate := range candidates {
-		lib := &library{Library: candidate, types: map[string][]declared{}, complete: true}
+		lib := &library{Library: candidate, types: map[string][]declared{}, sites: map[string][]SymbolSite{}, complete: true}
 		for _, doc := range candidate.Documents {
 			c.contexts[doc.URI] = lib
+			for _, site := range doc.Sites {
+				lib.sites[site.Name] = append(lib.sites[site.Name], SymbolSite{site, doc.URI, lib.Name})
+			}
 			for _, typ := range doc.Types {
 				typ.Complete = typ.Complete && doc.Complete
 				lib.types[typ.Name] = append(lib.types[typ.Name], declared{typ, doc.URI})
@@ -146,6 +152,41 @@ func (c *Catalog) selectedLibrary(name string) *library {
 		return libraries[0]
 	}
 	return nil
+}
+
+// HasLibrary reports whether any provider is indexed. Multiple equal-priority
+// copies are ambiguous for resolution but are not a missing dependency.
+func (c *Catalog) HasLibrary(name string) bool { return len(c.selected[name]) != 0 }
+
+// LibraryCopies returns the file's named library and the highest-priority
+// copies of that identity. Multiple copies at this rank mean no unique winner.
+func (c *Catalog) LibraryCopies(uri string) (LibraryCopy, []LibraryCopy) {
+	lib := c.contexts[uri]
+	if lib == nil || lib.Name == "" {
+		return LibraryCopy{}, nil
+	}
+	var candidates []LibraryCopy
+	for _, candidate := range c.selected[lib.Name] {
+		candidates = append(candidates, candidate.libraryCopy())
+	}
+	return lib.libraryCopy(), candidates
+}
+
+type LibraryCopy struct {
+	Name, Provider, URI, Version string
+}
+
+func (lib *library) libraryCopy() LibraryCopy {
+	copy := LibraryCopy{Name: lib.Name, Provider: lib.Provider, Version: lib.Version}
+	for _, doc := range lib.Documents {
+		if copy.URI == "" || doc.Manifest {
+			copy.URI = doc.URI
+		}
+		if doc.Manifest {
+			break
+		}
+	}
+	return copy
 }
 
 func (c *Catalog) resolve(ref Ref) (resolved, bool) {
@@ -280,6 +321,12 @@ func (c *Catalog) Relate(actual, expected Ref) Relation {
 		}
 		base, ok := c.resolve(Ref{Name: current.decl.Base, URI: current.decl.uri})
 		if !ok {
+			// An unsupported ancestor above the requested type (for example
+			// FluidVolumetricFlowSp's intersection) cannot erase a proven
+			// DuctAirFlowSp -> AirFlowSp edge.
+			if found {
+				return Compatible
+			}
 			return Unknown
 		}
 		current = base

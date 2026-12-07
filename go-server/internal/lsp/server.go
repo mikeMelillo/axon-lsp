@@ -38,7 +38,8 @@ type Server struct {
 	writer           io.Writer
 	writeMu          sync.Mutex
 	documentsMu      sync.RWMutex
-	documents        map[string]string
+	documents        map[string]openDocument
+	lastDuplicates   map[string][]index.Diagnostic
 	rootPath         string
 	workspaceFolders []workspaceFolder
 	manager          *index.Manager
@@ -46,11 +47,16 @@ type Server struct {
 	shutdown         bool
 }
 
+type openDocument struct {
+	source string
+	xeto   *xeto.Document
+}
+
 func NewServer(r io.Reader, w io.Writer) *Server {
 	return &Server{
 		reader:    bufio.NewReader(r),
 		writer:    w,
-		documents: map[string]string{},
+		documents: map[string]openDocument{},
 	}
 }
 
@@ -80,6 +86,11 @@ func (s *Server) Run() error {
 }
 
 func (s *Server) handle(msg requestMessage) error {
+	if s.manager != nil && len(msg.ID) > 0 && strings.HasPrefix(msg.Method, "textDocument/") {
+		if handled, err := s.dispatchHostRequest(msg); handled {
+			return err
+		}
+	}
 	switch msg.Method {
 	case "initialize":
 		var params initializeParams
@@ -98,11 +109,12 @@ func (s *Server) handle(msg requestMessage) error {
 		s.manager.SetIgnoreBundledXetoCache(s.settings.IgnoreBundledXetoCache)
 		return s.writeResponse(msg.ID, initializeResult{
 			Capabilities: serverCapabilities{
+				SemanticTokensProvider:    map[string]any{"legend": map[string]any{"tokenTypes": []string{"type", "function", "property"}, "tokenModifiers": []string{}}, "full": true},
 				TextDocumentSync:          textDocumentSyncOptions{OpenClose: true, Change: 1, Save: saveOptions{IncludeText: false}},
 				DefinitionProvider:        true,
 				HoverProvider:             true,
 				ReferencesProvider:        true,
-				CompletionProvider:        completionOptions{ResolveProvider: false, TriggerCharacters: []string{"(", ":"}},
+				CompletionProvider:        completionOptions{ResolveProvider: false, TriggerCharacters: []string{"(", ":", "<"}},
 				SignatureHelpProvider:     signatureHelpOptions{TriggerCharacters: []string{"("}},
 				DocumentSymbolProvider:    true,
 				WorkspaceSymbolProvider:   true,
@@ -119,6 +131,9 @@ func (s *Server) handle(msg requestMessage) error {
 	case "initialized":
 		if s.manager != nil {
 			s.refreshWorkspaceIndexes()
+			if err := s.publishOpenDiagnostics(); err != nil {
+				return err
+			}
 			return s.writeNotification("axonLsp/archiveSourcesChanged", struct{}{})
 		}
 		return nil
@@ -180,6 +195,15 @@ func (s *Server) handle(msg requestMessage) error {
 			}
 		}
 		return s.reconcileSources(paths)
+	case "axonLsp/resolutionContext":
+		var params documentSymbolParams
+		if err := json.Unmarshal(msg.Params, &params); err != nil {
+			return err
+		}
+		if s.manager == nil {
+			return s.writeResponse(msg.ID, nil, nil)
+		}
+		return s.writeResponse(msg.ID, s.manager.Resolution(params.TextDocument.URI), nil)
 	case "axonLsp/embeddedDocument":
 		var params embeddedDocumentParams
 		if err := json.Unmarshal(msg.Params, &params); err != nil {
@@ -212,7 +236,7 @@ func (s *Server) handle(msg requestMessage) error {
 			s.manager.UpdateDocument(params.TextDocument.URI, params.TextDocument.Text)
 		}
 		if strings.HasPrefix(params.TextDocument.URI, "axon-ext:/xetolib/") {
-			return nil
+			return s.publishDiagnostics(params.TextDocument.URI)
 		}
 		return s.publishOpenDiagnostics()
 	case "textDocument/didChange":
@@ -248,6 +272,16 @@ func (s *Server) handle(msg requestMessage) error {
 		}
 		if strings.HasPrefix(params.TextDocument.URI, "axon-ext:/xetolib/") {
 			return nil
+		}
+		if s.manager != nil && filepath.Base(pathFromURI(params.TextDocument.URI)) == "lib.xeto" {
+			uri := params.TextDocument.URI
+			// Dependency diagnostics belong to open manifests. Clear them
+			// on close; indexed duplicate diagnostics remain published.
+			if len(s.manager.DuplicateDiagnostics()[uri]) == 0 {
+				if err := s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: []index.Diagnostic{}}); err != nil {
+					return err
+				}
+			}
 		}
 		return s.publishOpenDiagnostics()
 	case "axonLsp/canScaffoldFunc":
@@ -323,11 +357,30 @@ func (s *Server) handle(msg requestMessage) error {
 		if err := json.Unmarshal(msg.Params, &params); err != nil {
 			return err
 		}
-		if masked, ok := s.maskedSource(params.TextDocument.URI); ok && masked.IsComment(params.Position.Line, params.Position.Character) {
+		if _, inComment, ok := s.maskedLineAt(params.TextDocument.URI, params.Position); ok && inComment {
 			return s.writeResponse(msg.ID, index.CompletionList{IsIncomplete: false, Items: []index.CompletionItem{}}, nil)
 		}
 		if strings.HasSuffix(pathFromURI(params.TextDocument.URI), ".xeto") {
 			if region, fn, inner, ok := s.embeddedRegionAt(params.TextDocument.URI, params.Position); !ok {
+				if syntax := s.xetoDocument(params.TextDocument.URI); syntax != nil {
+					if schema, prefix, used, hasColon := syntax.MetadataKey(params.Position.Line, params.Position.Character); schema != "" {
+						return s.writeResponse(msg.ID, s.manager.MetadataCompletions(schema, prefix, used, hasColon), nil)
+					}
+					if syntax.BlockAt(params.Position.Line, params.Position.Character) >= 0 {
+						doc := syntax.Host()
+						r := dataResolver{manager: s.manager, doc: doc, context: params.TextDocument.URI, slots: map[int]map[string][]typeinfo.SymbolSlot{}, specDoc: true}
+						dict, prefix, member := doc.DataCursor(params.Position.Line, params.Position.Character)
+						if items, ok := r.constraintCompletions(syntax, params.Position, dict, prefix, member); ok {
+							return s.writeResponse(msg.ID, items, nil)
+						}
+					}
+					if prefix, ok := syntax.TypePrefix(params.Position.Line, params.Position.Character); ok {
+						return s.writeResponse(msg.ID, s.manager.TypeCompletions(params.TextDocument.URI, prefix), nil)
+					}
+					if owner, prefix := syntax.SlotPrefix(params.Position.Line, params.Position.Character); owner != "" {
+						return s.writeResponse(msg.ID, s.manager.SlotCompletions(params.TextDocument.URI, owner, prefix, params.Position.Line), nil)
+					}
+				}
 				serverLog.Printf("completion xeto miss uri=%s pos=%d:%d", params.TextDocument.URI, params.Position.Line, params.Position.Character)
 				return s.writeResponse(msg.ID, index.CompletionList{IsIncomplete: false, Items: []index.CompletionItem{}}, nil)
 			} else {
@@ -526,8 +579,8 @@ func (s *Server) refreshWorkspaceIndexes() {
 func (s *Server) reapplyOpenDocuments() {
 	s.documentsMu.RLock()
 	documents := make(map[string]string, len(s.documents))
-	for uri, content := range s.documents {
-		documents[uri] = content
+	for uri, doc := range s.documents {
+		documents[uri] = doc.source
 	}
 	s.documentsMu.RUnlock()
 	for uri, content := range documents {
@@ -703,16 +756,21 @@ func (s *Server) handleDefinition(msg requestMessage) error {
 		return s.writeResponse(msg.ID, regionResult, nil)
 	}
 	if strings.HasSuffix(pathFromURI(params.TextDocument.URI), ".xeto") {
-		serverLog.Printf("definition xeto miss uri=%s pos=%d:%d", params.TextDocument.URI, params.Position.Line, params.Position.Character)
-	}
-	if strings.HasSuffix(pathFromURI(params.TextDocument.URI), ".xeto") {
-		return s.writeResponse(msg.ID, nil, nil)
+		syntax := s.xetoDocument(params.TextDocument.URI)
+		if syntax == nil {
+			return s.writeResponse(msg.ID, nil, nil)
+		}
+		name := syntax.NameAt(params.Position.Line, params.Position.Character)
+		if slots := s.manager.XetoSlotsAt(params.TextDocument.URI, params.Position); len(slots) != 0 && slots[0].Name == name {
+			return s.writeResponse(msg.ID, slotDefinitions(slots), nil)
+		}
+		return s.writeResponse(msg.ID, s.manager.XetoDefinitions(params.TextDocument.URI, name), nil)
 	}
 	match, ok := resolver.WordAt(line, params.Position.Character)
 	if !ok {
 		return s.writeResponse(msg.ID, nil, nil)
 	}
-	return s.writeResponse(msg.ID, s.manager.GetDefinitionForURI(match.Word, params.TextDocument.URI), nil)
+	return s.writeResponse(msg.ID, s.functionDefinition(match.Word, params.TextDocument.URI), nil)
 }
 
 func (s *Server) handleHover(msg requestMessage) error {
@@ -739,9 +797,26 @@ func (s *Server) handleHover(msg requestMessage) error {
 		return s.writeResponse(msg.ID, hover, nil)
 	}
 	if strings.HasSuffix(pathFromURI(params.TextDocument.URI), ".xeto") {
-		serverLog.Printf("hover xeto miss uri=%s pos=%d:%d", params.TextDocument.URI, params.Position.Line, params.Position.Character)
-	}
-	if strings.HasSuffix(pathFromURI(params.TextDocument.URI), ".xeto") {
+		syntax := s.xetoDocument(params.TextDocument.URI)
+		if syntax == nil {
+			return s.writeResponse(msg.ID, nil, nil)
+		}
+		name := syntax.NameAt(params.Position.Line, params.Position.Character)
+		if slots := s.manager.XetoSlotsAt(params.TextDocument.URI, params.Position); len(slots) != 0 && slots[0].Name == name {
+			return s.writeResponse(msg.ID, slotHover(slots), nil)
+		}
+		sites := s.manager.XetoSites(params.TextDocument.URI, name)
+		if len(sites) == 1 {
+			site := sites[0]
+			text := "**" + site.Qualified() + "**"
+			if site.Base != "" {
+				text += ": `" + site.Base + "`"
+			}
+			if site.Doc != "" {
+				text += "\n\n" + site.Doc
+			}
+			return s.writeResponse(msg.ID, index.Hover{Contents: index.MarkupContent{Kind: "markdown", Value: text}}, nil)
+		}
 		return s.writeResponse(msg.ID, nil, nil)
 	}
 	match, ok := resolver.WordAt(line, params.Position.Character)
@@ -838,6 +913,11 @@ func (s *Server) handleFoldingRanges(msg requestMessage) error {
 	}
 	pairs := axonKeywordPairsForDocument(params.TextDocument.URI, doc)
 	ranges := make([]foldingRange, 0, len(pairs))
+	if strings.HasSuffix(params.TextDocument.URI, ".xeto") {
+		if syntax := s.xetoDocument(params.TextDocument.URI); syntax != nil {
+			ranges = hostFolds(syntax.Host())
+		}
+	}
 	seen := map[[2]int]struct{}{}
 	for _, pair := range pairs {
 		if pair.Close.Line-pair.Open.Line <= 1 {
@@ -890,15 +970,19 @@ func keywordRange(keyword parser.KeywordRange) index.Range {
 }
 
 func (s *Server) publishDiagnostics(uri string, saved ...bool) error {
-	if strings.HasPrefix(uri, "axon-ext:/xetolib/") {
-		return nil
-	}
 	if s.manager == nil {
 		return nil
 	}
+	if strings.HasPrefix(uri, "axon-ext:/") {
+		ds := s.manager.DuplicateDiagnostics()[uri]
+		if len(ds) == 0 && len(s.lastDuplicates[uri]) == 0 {
+			return nil
+		}
+		return s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: append([]index.Diagnostic{}, ds...)})
+	}
 
 	ext := strings.ToLower(filepath.Ext(pathFromURI(uri)))
-	if ext != ".trio" && ext != ".xeto" {
+	if ext != ".trio" && ext != ".xeto" && ext != ".xetod" {
 		return nil
 	}
 
@@ -914,10 +998,22 @@ func (s *Server) publishDiagnostics(uri string, saved ...bool) error {
 	if !ok {
 		return nil
 	}
-	diagnostics := diag.ValidateWithMissingArgumentWarnings(uri, doc, s.manager, s.warnMissingArguments())
-	if strings.HasSuffix(pathFromURI(uri), ".xeto") {
-		diagnostics = s.validateEmbeddedAxon(uri, doc)
-		for _, issue := range xeto.ValidateStructure(doc, len(saved) > 0 && saved[0]) {
+	diagnostics := []index.Diagnostic{}
+	if ext == ".trio" {
+		diagnostics = append(diagnostics, diag.ValidateWithMissingArgumentWarnings(uri, doc, s.manager, s.warnMissingArguments())...)
+	} else {
+		syntax := s.xetoDocument(uri)
+		if syntax == nil {
+			return nil
+		}
+		if ext == ".xeto" {
+			diagnostics = append(diagnostics, s.validateEmbeddedFunctions(uri, syntax.Functions(uri))...)
+			diagnostics = append(diagnostics, s.manager.DuplicateDiagnostics()[uri]...)
+			if filepath.Base(pathFromURI(uri)) == "lib.xeto" {
+				diagnostics = append(diagnostics, s.manifestDiagnostics(syntax)...)
+			}
+		}
+		for _, issue := range syntax.StructuralErrors(len(saved) > 0 && saved[0]) {
 			diagnostics = append(diagnostics, index.Diagnostic{
 				Range:   index.Range{Start: index.Position{Line: issue.Line, Character: issue.Character}, End: index.Position{Line: issue.Line, Character: issue.Character + issue.Length}},
 				Message: issue.Message, Severity: 1,
@@ -927,7 +1023,17 @@ func (s *Server) publishDiagnostics(uri string, saved ...bool) error {
 	return s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: diagnostics})
 }
 
-func (s *Server) handleEmbeddedDefinition(uri string, pos index.Position, _ json.RawMessage) (*index.Location, bool, error) {
+func (s *Server) functionDefinition(name, uri string) any {
+	loc := s.manager.GetDefinitionForURI(name, uri)
+	if loc != nil && strings.HasSuffix(loc.URI, ".xeto") {
+		if sites := s.manager.XetoDefinitions(loc.URI, name); len(sites) > 1 {
+			return sites
+		}
+	}
+	return loc
+}
+
+func (s *Server) handleEmbeddedDefinition(uri string, pos index.Position, _ json.RawMessage) (any, bool, error) {
 	region, _, innerPos, ok := s.embeddedRegionAt(uri, pos)
 	if !ok {
 		return nil, false, nil
@@ -940,7 +1046,7 @@ func (s *Server) handleEmbeddedDefinition(uri string, pos index.Position, _ json
 	if !ok {
 		return nil, true, nil
 	}
-	return s.manager.GetDefinitionForURI(match.Word, uri), true, nil
+	return s.functionDefinition(match.Word, uri), true, nil
 }
 
 func (s *Server) handleEmbeddedHover(uri string, pos index.Position) (*index.Hover, bool, error) {
@@ -1156,7 +1262,10 @@ func callAtPosition(region embeddedRegionView, pos index.Position) (string, int,
 }
 
 func (s *Server) validateEmbeddedAxon(uri, doc string) []index.Diagnostic {
-	parsed := xeto.ParseURIContent(uri, doc)
+	return s.validateEmbeddedFunctions(uri, xeto.ParseDocument(doc).Functions(uri))
+}
+
+func (s *Server) validateEmbeddedFunctions(uri string, parsed map[string]xeto.ParsedFunction) []index.Diagnostic {
 	if len(parsed) == 0 {
 		serverLog.Printf("diagnostics xeto no funcs uri=%s", uri)
 		return nil
@@ -1186,6 +1295,31 @@ func (s *Server) warnMissingArguments() bool {
 }
 
 func (s *Server) publishOpenDiagnostics() error {
+	if s.manager != nil {
+		current := s.manager.DuplicateDiagnostics()
+		// Closed files with collisions also need diagnostics, and an empty
+		// notification when a rename/delete in another file clears the error.
+		for uri := range s.lastDuplicates {
+			if strings.HasPrefix(uri, "axon-ext:/") {
+				continue
+			}
+			if _, open := s.document(uri); !open && len(current[uri]) == 0 {
+				if err := s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: []index.Diagnostic{}}); err != nil {
+					return err
+				}
+			}
+		}
+		for uri, ds := range current {
+			if strings.HasPrefix(uri, "axon-ext:/") {
+				continue
+			}
+			if _, open := s.document(uri); !open {
+				if err := s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: ds}); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	s.documentsMu.RLock()
 	uris := make([]string, 0, len(s.documents))
 	for uri := range s.documents {
@@ -1196,6 +1330,9 @@ func (s *Server) publishOpenDiagnostics() error {
 		if err := s.publishDiagnostics(uri); err != nil {
 			return err
 		}
+	}
+	if s.manager != nil {
+		s.lastDuplicates = s.manager.DuplicateDiagnostics()
 	}
 	return nil
 }
@@ -1213,11 +1350,14 @@ func (v embeddedRegionView) innerLine(line int) (string, bool) {
 }
 
 func (s *Server) embeddedRegionAt(uri string, pos index.Position) (embeddedRegionView, *xeto.ParsedFunction, index.Position, bool) {
-	doc, ok := s.documentSource(uri)
-	if !ok {
+	if !strings.EqualFold(filepath.Ext(pathFromURI(uri)), ".xeto") {
 		return embeddedRegionView{}, nil, index.Position{}, false
 	}
-	fn, region, ok := xeto.FindEmbeddedAxonRegion(uri, doc, pos.Line, pos.Character)
+	syntax := s.xetoDocument(uri)
+	if syntax == nil {
+		return embeddedRegionView{}, nil, index.Position{}, false
+	}
+	fn, region, ok := syntax.EmbeddedAt(uri, pos.Line, pos.Character)
 	if !ok {
 		serverLog.Printf("embeddedRegionAt miss uri=%s pos=%d:%d", uri, pos.Line, pos.Character)
 		return embeddedRegionView{}, nil, index.Position{}, false
@@ -1259,6 +1399,19 @@ func (s *Server) lineAt(uri string, lineNumber int) (string, bool) {
 }
 
 func (s *Server) maskedLineAt(uri string, position index.Position) (string, bool, bool) {
+	if strings.EqualFold(filepath.Ext(pathFromURI(uri)), ".xeto") {
+		if syntax := s.xetoDocument(uri); syntax != nil {
+			line, ok := s.lineAt(uri, position.Line)
+			if !ok {
+				return "", false, false
+			}
+			if _, region, found := syntax.EmbeddedAt(uri, position.Line, position.Character); found {
+				masked := lexer.MaskComments(region.Text)
+				return line, masked.IsComment(position.Line-region.StartLine, position.Character), true
+			}
+			return line, syntax.CommentAt(position.Line, position.Character), true
+		}
+	}
 	masked, ok := s.maskedSource(uri)
 	if !ok {
 		return "", false, false
@@ -1285,6 +1438,9 @@ func (s *Server) documentSource(uri string) (string, bool) {
 		}
 		return s.manager.ArchiveContent(uri)
 	}
+	if strings.HasPrefix(uri, "axon-ext:/") {
+		return cache.XetoSource(uri)
+	}
 	if doc, ok := s.document(uri); ok {
 		return doc, true
 	}
@@ -1296,16 +1452,34 @@ func (s *Server) documentSource(uri string) (string, bool) {
 }
 
 func (s *Server) setDocument(uri, content string) {
+	doc := openDocument{source: content}
+	switch strings.ToLower(filepath.Ext(pathFromURI(uri))) {
+	case ".xeto", ".xetod":
+		doc.xeto = xeto.ParseDocument(content)
+	}
 	s.documentsMu.Lock()
 	defer s.documentsMu.Unlock()
-	s.documents[uri] = content
+	s.documents[uri] = doc
+}
+
+func (s *Server) xetoDocument(uri string) *xeto.Document {
+	s.documentsMu.RLock()
+	doc := s.documents[uri]
+	s.documentsMu.RUnlock()
+	if doc.xeto != nil && !strings.HasPrefix(uri, "axon-ext:/") {
+		return doc.xeto
+	}
+	if source, ok := s.documentSource(uri); ok {
+		return xeto.ParseDocument(source)
+	}
+	return nil
 }
 
 func (s *Server) document(uri string) (string, bool) {
 	s.documentsMu.RLock()
 	defer s.documentsMu.RUnlock()
 	doc, ok := s.documents[uri]
-	return doc, ok
+	return doc.source, ok
 }
 
 func (s *Server) readMessage() ([]byte, error) {

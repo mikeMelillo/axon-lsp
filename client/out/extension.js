@@ -37,11 +37,17 @@ exports.activate = activate;
 exports.deactivate = deactivate;
 const path = __importStar(require("path"));
 const fs = __importStar(require("fs"));
+const props_1 = require("./props");
+const resolution_1 = require("./resolution");
 const scaffold_1 = require("./scaffold");
 const vscode_1 = require("vscode");
 const node_1 = require("vscode-languageclient/node");
 let client;
+let showResolution;
 function activate(context) {
+    context.subscriptions.push(vscode_1.commands.registerCommand('axonLsp.showResolution', () => {
+        return showResolution?.() ?? vscode_1.window.showInformationMessage('Open an Axon, Trio, or Xeto source file to view its resolution.');
+    }));
     (0, scaffold_1.registerFuncScaffold)(context, async (document, position) => {
         if (!client) {
             return false;
@@ -70,8 +76,8 @@ function hasAxonDocumentOpen() {
         || (vscode_1.window.activeTextEditor !== undefined && isAxonDocument(vscode_1.window.activeTextEditor.document));
 }
 function isAxonDocument(document) {
-    return ['axon', 'xeto', 'fantom'].includes(document.languageId)
-        || /\.(axon|trio|xeto|fan)$/i.test(document.uri.path);
+    return ['axon', 'trio', 'xeto', 'fantom'].includes(document.languageId)
+        || /\.(axon|trio|xetod?|fan)$/i.test(document.uri.path);
 }
 function startLanguageClient(context) {
     if (client) {
@@ -91,7 +97,9 @@ function startLanguageClient(context) {
         return;
     }
     outputChannel.appendLine(`Using server binary: ${serverBinary}`);
-    let settings = getServerSettings();
+    let activeDir = projectDirectory(vscode_1.window.activeTextEditor?.document);
+    let resolution = readProjectResolution(activeDir);
+    let settings = resolution.settings;
     logWorkspaceIndexWarning(outputChannel, settings.indexAllWorkspaceFolders);
     // 3. Server options: how to launch the Go process
     const serverOptions = {
@@ -108,7 +116,9 @@ function startLanguageClient(context) {
         // Must match the language ID in package.json
         documentSelector: [
             { scheme: 'file', language: 'axon' },
+            { scheme: 'file', language: 'trio' },
             { scheme: 'file', language: 'xeto' },
+            { scheme: 'axon-ext', pattern: '**/*.xeto' },
             { scheme: 'file', language: 'fantom' },
             { scheme: 'file', pattern: '**/*.fan' },
             { scheme: 'file', pattern: '**/*.xeto' }
@@ -139,6 +149,22 @@ function startLanguageClient(context) {
         }
     });
     const clientReady = languageClient.start();
+    const resolutionView = (0, resolution_1.createResolutionView)(context, () => {
+        const active = vscode_1.window.activeTextEditor?.document;
+        const document = active && (active.uri.scheme === 'file' || active.uri.scheme === 'axon-ext') && isAxonDocument(active)
+            ? active : undefined;
+        return {
+            document, directory: activeDir, configuredPaths: resolution.configuredPaths, props: resolution.props,
+            hasWorkspace: Boolean(vscode_1.workspace.workspaceFolders?.length), bundled: !settings.ignoreBundledXetoCache
+        };
+    }, async (document) => {
+        await clientReady;
+        return languageClient.sendRequest('axonLsp/resolutionContext', {
+            textDocument: { uri: document.uri.toString() }
+        });
+    });
+    showResolution = resolutionView.show;
+    resolutionView.refresh();
     context.subscriptions.push(vscode_1.workspace.registerTextDocumentContentProvider('axon-ext', {
         onDidChange: sourceChanges.event,
         provideTextDocumentContent: async (uri) => {
@@ -303,6 +329,44 @@ function startLanguageClient(context) {
         }
     }
     updateExternalWatchers();
+    let propsWatchers = [];
+    function refreshProps() {
+        resolution = readProjectResolution(activeDir);
+        const next = resolution.settings;
+        if (JSON.stringify(settings.externalPaths) !== JSON.stringify(next.externalPaths)) {
+            settings = next;
+            updateExternalWatchers();
+            void languageClient.sendNotification('workspace/didChangeConfiguration', { settings });
+        }
+        watchProps();
+        resolutionView.refresh();
+    }
+    function watchProps() {
+        propsWatchers.forEach(w => w.dispose());
+        propsWatchers = resolution.props.watchDirs.map(dir => {
+            const watcher = vscode_1.workspace.createFileSystemWatcher(new vscode_1.RelativePattern(vscode_1.Uri.file(dir), '{fan,xeto}.props'));
+            watcher.onDidCreate(refreshProps);
+            watcher.onDidChange(refreshProps);
+            watcher.onDidDelete(refreshProps);
+            return watcher;
+        });
+    }
+    watchProps();
+    context.subscriptions.push(vscode_1.window.onDidChangeActiveTextEditor(editor => {
+        const dir = projectDirectory(editor?.document);
+        // Following a definition into an archive or external checkout should
+        // retain the project that supplied that library.
+        if (!dir || dir === activeDir || settings.externalPaths.some(root => {
+            const relative = path.relative(root, dir);
+            return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+        })) {
+            resolutionView.refresh();
+            return;
+        }
+        activeDir = dir;
+        refreshProps();
+    }));
+    context.subscriptions.push({ dispose: () => propsWatchers.forEach(w => w.dispose()) });
     context.subscriptions.push({ dispose: () => {
             watchersDisposed = true;
             if (reconcileTimer) {
@@ -319,8 +383,11 @@ function startLanguageClient(context) {
             return;
         }
         const previousSettings = settings;
-        settings = getServerSettings();
+        resolution = readProjectResolution(activeDir);
+        settings = resolution.settings;
         updateExternalWatchers();
+        watchProps();
+        resolutionView.refresh();
         if (!previousSettings.indexAllWorkspaceFolders && settings.indexAllWorkspaceFolders) {
             logWorkspaceIndexWarning(outputChannel, true);
         }
@@ -329,8 +396,12 @@ function startLanguageClient(context) {
         });
     }));
     context.subscriptions.push(vscode_1.workspace.onDidChangeWorkspaceFolders(() => {
-        settings = getServerSettings();
+        activeDir = projectDirectory(vscode_1.window.activeTextEditor?.document) ?? activeDir;
+        resolution = readProjectResolution(activeDir);
+        settings = resolution.settings;
         updateExternalWatchers();
+        watchProps();
+        resolutionView.refresh();
         void languageClient.sendNotification('workspace/didChangeConfiguration', { settings });
         logWorkspaceIndexWarning(outputChannel, settings.indexAllWorkspaceFolders);
     }));
@@ -340,16 +411,30 @@ function startLanguageClient(context) {
         vscode_1.env.openExternal(vscode_1.Uri.parse(url));
     }));
 }
-function getServerSettings() {
+function readProjectResolution(activeDir) {
     const config = vscode_1.workspace.getConfiguration('axonLsp');
     const workspaceRoot = vscode_1.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    return {
-        externalPaths: normalizeConfiguredPaths(config.get('externalPaths', []), workspaceRoot),
-        indexAllWorkspaceFolders: config.get('indexAllWorkspaceFolders', false),
+    const indexAllWorkspaceFolders = config.get('indexAllWorkspaceFolders', false);
+    const configuredPaths = normalizeConfiguredPaths(config.get('externalPaths', []), workspaceRoot);
+    const props = propsContext(indexAllWorkspaceFolders, activeDir);
+    const settings = {
+        externalPaths: [...new Set([...configuredPaths, ...props.roots])],
+        indexAllWorkspaceFolders,
         mode: config.get('mode', 'auto'),
         ignoreBundledXetoCache: config.get('ignoreBundledXetoCache', false),
         warnMissingArguments: config.get('warnMissingArguments', true)
     };
+    return { settings, configuredPaths, props };
+}
+function projectDirectory(active) {
+    return active?.uri.scheme === 'file' && isAxonDocument(active) ? path.dirname(active.uri.fsPath) : undefined;
+}
+function propsContext(all, activeDir) {
+    const folders = vscode_1.workspace.workspaceFolders ?? [];
+    const dirs = (all ? folders : folders.slice(0, 1)).map(folder => folder.uri.fsPath);
+    if (activeDir)
+        dirs.unshift(activeDir);
+    return (0, props_1.resolveProps)(dirs);
 }
 function logWorkspaceIndexWarning(outputChannel, enabled) {
     const count = vscode_1.workspace.workspaceFolders?.length ?? 0;

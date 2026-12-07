@@ -51,6 +51,13 @@ commitments.
 
 ## Recent Notes
 
+- Full Xeto support branch: index source locations and docs for named specs and
+  `+Funcs` members; add host type completion, qualified symbol search, navigation,
+  highlighting, and linked duplicate diagnostics within selected library copies.
+  Inherited slot navigation, desktop highlighting, semantic tokens, typed
+  `.xetod` editing and props-based discovery are implemented. Version solving
+  remains separate.
+
 - 0.5.1
     - Treat `m` and `na` as ordinary Axon identifiers rather than marker literals, retaining callback scope in the QName-migration example and parenthesized/unparenthesized lambda headers
 

@@ -42,6 +42,7 @@ type Manager struct {
 	workspaceFileTypes     map[string]typeinfo.Document
 	externalFileTypes      map[string]typeinfo.Document
 	typeCatalog            *typeinfo.Catalog
+	duplicateDiagnostics   map[string][]Diagnostic
 }
 
 func NewManager() (*Manager, error) {
@@ -130,11 +131,10 @@ func (m *Manager) SetWorkspaceRoots(roots []ScanRoot) {
 	archives := map[string]map[string]string{}
 	for _, root := range paths {
 		label := workspaceRootLabel(root)
-		scanRoot(root.Path, label, func(uri string, symbols map[string]Symbol, docs []DocumentSymbol) {
-			if strings.HasSuffix(strings.ToLower(pathFromURI(uri)), ".xeto") {
-				content := mustReadFile(pathFromURI(uri))
-				fileSpecs[uri] = xeto.ParseSpecNames(content)
-				fileTypes[uri] = parseTypeDocument(uri, content)
+		scanRoot(root.Path, func(uri string, symbols map[string]Symbol, docs []DocumentSymbol, syntax *xeto.Document) {
+			if syntax != nil {
+				fileSpecs[uri] = syntax.SpecNames()
+				fileTypes[uri] = typeDocument(uri, syntax)
 			}
 			if len(symbols) > 0 {
 				fileSymbols[uri] = annotateSymbols(symbols, label, OriginLocal)
@@ -170,14 +170,13 @@ func (m *Manager) SetExtraRoots(roots []ScanRoot) {
 	m.mu.RUnlock()
 	for _, root := range paths {
 		label := rootLabel(root)
-		scanRoot(root.Path, label, func(uri string, symbols map[string]Symbol, docs []DocumentSymbol) {
+		scanRoot(root.Path, func(uri string, symbols map[string]Symbol, docs []DocumentSymbol, syntax *xeto.Document) {
 			if isUnderAnyRoot(pathFromURI(uri), workspaceRoots) {
 				return
 			}
-			if strings.HasSuffix(strings.ToLower(pathFromURI(uri)), ".xeto") {
-				content := mustReadFile(pathFromURI(uri))
-				externalFileSpecs[uri] = xeto.ParseSpecNames(content)
-				fileTypes[uri] = parseTypeDocument(uri, content)
+			if syntax != nil {
+				externalFileSpecs[uri] = syntax.SpecNames()
+				fileTypes[uri] = typeDocument(uri, syntax)
 			}
 			if len(symbols) > 0 {
 				externalFileSymbols[uri] = annotateSymbols(symbols, label, OriginExternal)
@@ -205,11 +204,14 @@ func (m *Manager) SetExtraRoots(roots []ScanRoot) {
 }
 
 func (m *Manager) UpdateDocument(uri, content string) {
+	if strings.EqualFold(filepath.Ext(pathFromURI(uri)), ".xetod") {
+		return // Data instances consume the catalog and never contribute declarations.
+	}
 	if strings.HasPrefix(uri, "axon-ext:/") || strings.EqualFold(filepath.Ext(pathFromURI(uri)), ".xetolib") {
 		return
 	}
 	uri = normalizeSourceURI(uri)
-	symbols, docs := parseURIContent(uri, content)
+	symbols, docs, syntax := parseURIContent(uri, content)
 	path := pathFromURI(uri)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -229,14 +231,14 @@ func (m *Manager) UpdateDocument(uri, content string) {
 		}
 		m.documentSymbols[uri] = docs
 	}
-	if strings.HasSuffix(strings.ToLower(path), ".xeto") {
+	if syntax != nil {
 		if origin == OriginExternal {
-			m.externalFileSpecs[uri] = xeto.ParseSpecNames(content)
-			m.externalFileTypes[uri] = parseTypeDocument(uri, content)
+			m.externalFileSpecs[uri] = syntax.SpecNames()
+			m.externalFileTypes[uri] = typeDocument(uri, syntax)
 			delete(m.workspaceFileTypes, uri)
 		} else {
-			m.workspaceFileSpecs[uri] = xeto.ParseSpecNames(content)
-			m.workspaceFileTypes[uri] = parseTypeDocument(uri, content)
+			m.workspaceFileSpecs[uri] = syntax.SpecNames()
+			m.workspaceFileTypes[uri] = typeDocument(uri, syntax)
 			delete(m.externalFileTypes, uri)
 		}
 	} else {
@@ -316,9 +318,42 @@ func (m *Manager) GetCompletionsForURI(uri string) CompletionList {
 func (m *Manager) GetDocumentSymbols(uri string) []DocumentSymbol {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	symbols := m.documentSymbols[normalizeSourceURI(uri)]
+	docURI := normalizeSourceURI(uri)
+	symbols := m.documentSymbols[docURI]
 	copySymbols := make([]DocumentSymbol, len(symbols))
 	copy(copySymbols, symbols)
+	seen := map[Position]bool{}
+	for _, sym := range symbols {
+		seen[sym.SelectionRange.Start] = true
+	}
+	for _, site := range m.typeCatalog.DocumentSites(docURI) {
+		loc := siteLocation(site)
+		if !seen[loc.Range.Start] {
+			copySymbols = append(copySymbols, DocumentSymbol{Name: site.Name, Kind: siteKind(site), Range: loc.Range, SelectionRange: loc.Range, Detail: site.Base})
+		}
+	}
+	slots := m.typeCatalog.DocumentSlots(docURI)
+	for i := range copySymbols {
+		spec := &copySymbols[i]
+		if spec.Kind != 5 {
+			continue
+		}
+		var children []DocumentSymbol
+		for _, slot := range slots {
+			if slot.Owner != spec.Name || slot.OwnerLine != spec.SelectionRange.Start.Line {
+				continue
+			}
+			r := slotLocation(slot).Range
+			children = append(children, DocumentSymbol{Name: slot.Name, Detail: slot.Base, Kind: 7, Range: r, SelectionRange: r})
+			if r.End.Line > spec.Range.End.Line || r.End.Line == spec.Range.End.Line && r.End.Character > spec.Range.End.Character {
+				spec.Range.End = r.End
+			}
+		}
+		if len(children) > 0 {
+			spec.Children = children
+		}
+	}
+	sortDocumentSymbols(copySymbols)
 	return copySymbols
 }
 
@@ -327,16 +362,35 @@ func (m *Manager) GetWorkspaceSymbols(query string) []WorkspaceSymbol {
 	defer m.mu.RUnlock()
 	query = strings.ToLower(strings.TrimSpace(query))
 	results := make([]WorkspaceSymbol, 0, len(m.LocalFuncs)+len(m.ExternalFuncs))
-	for _, symbol := range m.LocalFuncs {
+	winners := m.mergedLocked("")
+	for _, symbol := range winners {
 		if item, ok := workspaceSymbolFor(symbol, query); ok {
+			// Named Xeto entries are emitted by qualified identity below.
+			if m.typeCatalog.NamedFunction(item.Location.URI, item.Name) {
+				continue
+			}
 			results = append(results, item)
 		}
 	}
-	for _, symbol := range m.ExternalFuncs {
-		if item, ok := workspaceSymbolFor(symbol, query); ok {
-			results = append(results, item)
+	m.typeCatalog.EachGroup(func(sites []typeinfo.SymbolSite) {
+		site := sites[0]
+		if !strings.Contains(strings.ToLower(site.Qualified()), query) {
+			return
 		}
-	}
+		if site.Function {
+			if site.Library == "" {
+				return
+			} // already included via the simple-name winner
+			// An unqualified workspace/Trio override also shadows lower-tier
+			// callables in a simple-name search. Explicit QNames stay browsable.
+			_, workspaceSite := m.workspaceFileTypes[site.URI]
+			if winner, ok := winners[site.Name]; ok && winner.Origin != OriginCore && !workspaceSite && winner.Location != nil && !strings.Contains(query, "::") && !m.typeCatalog.NamedFunction(winner.Location.URI, site.Name) {
+				return
+			}
+		}
+		loc := siteLocation(site)
+		results = append(results, WorkspaceSymbol{Name: site.Name, ContainerName: site.Library, Kind: siteKind(site), Location: loc, Detail: site.Base})
+	})
 	sortWorkspaceSymbols(results, query)
 	if len(results) > 200 {
 		results = results[:200]
@@ -568,31 +622,17 @@ func (m *Manager) classifyPathLocked(path string) (string, SymbolOrigin) {
 	return "workspace", OriginLocal
 }
 
-func parsePath(path, uri string) (map[string]Symbol, []DocumentSymbol) {
-	if strings.HasSuffix(path, ".fan") {
-		return fromFantom(fantom.ParseFile(path))
+func parseURIContent(uri, content string) (symbols map[string]Symbol, docs []DocumentSymbol, syntax *xeto.Document) {
+	switch strings.ToLower(filepath.Ext(pathFromURI(uri))) {
+	case ".fan":
+		symbols, docs = fromFantom(fantom.ParseURIContent(uri, content))
+	case ".xeto":
+		syntax = xeto.ParseDocument(content)
+		symbols, docs = fromXeto(syntax.Functions(uri))
+	case ".trio", ".axon":
+		symbols, docs = fromTrio(trio.ParseURIContent(uri, content))
 	}
-	if strings.HasSuffix(path, ".xeto") {
-		return fromXeto(xeto.ParseURIContent(uri, mustReadFile(path)))
-	}
-	if strings.HasSuffix(path, ".trio") || strings.HasSuffix(path, ".axon") {
-		return fromTrio(trio.ParseFile(path))
-	}
-	return map[string]Symbol{}, nil
-}
-
-func parseURIContent(uri, content string) (map[string]Symbol, []DocumentSymbol) {
-	path := pathFromURI(uri)
-	if strings.HasSuffix(path, ".fan") {
-		return fromFantom(fantom.ParseURIContent(uri, content))
-	}
-	if strings.HasSuffix(path, ".xeto") {
-		return fromXeto(xeto.ParseURIContent(uri, content))
-	}
-	if strings.HasSuffix(path, ".trio") || strings.HasSuffix(path, ".axon") {
-		return fromTrio(trio.ParseURIContent(uri, content))
-	}
-	return map[string]Symbol{}, nil
+	return
 }
 
 func fromTrio(parsed map[string]trio.ParsedFunction) (map[string]Symbol, []DocumentSymbol) {
@@ -799,7 +839,13 @@ func sortWorkspaceSymbols(symbols []WorkspaceSymbol, query string) {
 		if ip != jp {
 			return ip
 		}
-		return in < jn
+		if in != jn {
+			return in < jn
+		}
+		if symbols[i].ContainerName != symbols[j].ContainerName {
+			return symbols[i].ContainerName < symbols[j].ContainerName
+		}
+		return symbols[i].Location.URI < symbols[j].Location.URI
 	})
 }
 
@@ -828,7 +874,7 @@ func removeDocumentSymbols(existing map[string][]DocumentSymbol, files, keep map
 	}
 }
 
-func scanRoot(root string, label string, onFile func(uri string, symbols map[string]Symbol, docs []DocumentSymbol), onArchive func(string, map[string]string)) {
+func scanRoot(root string, onFile func(uri string, symbols map[string]Symbol, docs []DocumentSymbol, syntax *xeto.Document), onArchive func(string, map[string]string)) {
 	if root == "" {
 		return
 	}
@@ -852,8 +898,8 @@ func scanRoot(root string, label string, onFile func(uri string, symbols map[str
 			return nil
 		}
 		uri := fileURI(path)
-		symbols, docs := parsePath(path, uri)
-		onFile(uri, symbols, docs)
+		symbols, docs, syntax := parseURIContent(uri, mustReadFile(path))
+		onFile(uri, symbols, docs, syntax)
 		return nil
 	})
 }

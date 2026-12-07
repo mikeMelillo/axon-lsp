@@ -1,0 +1,40 @@
+{
+  "name": "Trio",
+  "scopeName": "source.trio",
+  "patterns": [
+    {
+      "begin": "^(src)(:)",
+      "end": "^(?=\\S)",
+      "beginCaptures": { "1": { "name": "variable.other.property.trio" } },
+      "contentName": "meta.embedded.block.axon",
+      "patterns": [{ "include": "source.axon" }]
+    },
+    { "name": "comment.line.double-slash.trio", "match": "//.*$" },
+    { "name": "comment.block.trio", "begin": "/\\*", "end": "\\*/" },
+    { "name": "punctuation.separator.record.trio", "match": "^---+\\s*$" },
+    {
+      "begin": "^(name|navName|dis)(:)",
+      "end": "^(?=\\S)",
+      "beginCaptures": { "1": { "name": "variable.other.property.trio" } },
+      "contentName": "entity.name.function.trio",
+      "patterns": [{ "include": "#field-text" }]
+    },
+    {
+      "begin": "^(\\w+)(:)",
+      "end": "^(?=\\S)",
+      "beginCaptures": { "1": { "name": "variable.other.property.trio" } },
+      "contentName": "string.documentation.trio",
+      "patterns": [{ "include": "#field-text" }]
+    },
+    { "name": "variable.other.property.trio", "match": "^\\w+(?=\\s*$)" }
+  ],
+  "repository": {
+    "field-text": {
+      "patterns": [
+        { "begin": "\"", "end": "\"|$", "patterns": [{ "name": "constant.character.escape.trio", "match": "\\\\." }] },
+        { "name": "comment.line.double-slash.trio", "match": "(?<!\\S)//.*$" },
+        { "name": "comment.block.trio", "begin": "/\\*", "end": "\\*/" }
+      ]
+    }
+  }
+}

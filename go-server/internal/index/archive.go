@@ -104,15 +104,16 @@ func (m *Manager) installArchiveLocked(owner string, entries map[string]string) 
 	source := archiveSource{origin: origin, entries: map[string]string{}}
 	for name, content := range entries {
 		uri := archiveEntryURI(owner, name)
-		symbols, docs := fromXeto(xeto.ParseURIContent(uri, content))
+		syntax := xeto.ParseDocument(content)
+		symbols, docs := fromXeto(syntax.Functions(uri))
 		if origin == OriginExternal {
 			m.externalFileSymbols[uri] = annotateSymbols(symbols, label, origin)
-			m.externalFileSpecs[uri] = xeto.ParseSpecNames(content)
-			m.externalFileTypes[uri] = parseTypeDocument(uri, content)
+			m.externalFileSpecs[uri] = syntax.SpecNames()
+			m.externalFileTypes[uri] = typeDocument(uri, syntax)
 		} else {
 			m.workspaceFileSymbols[uri] = annotateSymbols(symbols, label, origin)
-			m.workspaceFileSpecs[uri] = xeto.ParseSpecNames(content)
-			m.workspaceFileTypes[uri] = parseTypeDocument(uri, content)
+			m.workspaceFileSpecs[uri] = syntax.SpecNames()
+			m.workspaceFileTypes[uri] = typeDocument(uri, syntax)
 		}
 		m.documentSymbols[uri] = docs
 		m.archiveOwners[uri] = owner

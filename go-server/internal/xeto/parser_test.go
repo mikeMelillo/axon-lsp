@@ -68,15 +68,19 @@ func TestInlineAndMultilineDefaultsMatch(t *testing.T) {
 	}
 }
 
-func TestSignatureTokensRespectQuotesAndDepth(t *testing.T) {
+func TestSignatureMembersRespectQuotesAndDepth(t *testing.T) {
 	t.Parallel()
-	want := []string{`a: Dict { nested: List [Str, Number], text: "a,b:c}" } <axon:"{a:1, b:2}">`, `b: Func (Str, Number)`, `returns: Obj?`}
-	if got := splitSignatureTokens(strings.Join(want, ",\n")); !reflect.DeepEqual(got, want) {
-		t.Fatalf("split=%#v, want %#v", got, want)
-	}
-	typeName, meta := splitSlotMetadata(`Dict { text: "<quoted>", nested: Dict <maybe> } <maybe, axon:"null">`)
-	if typeName != `Dict { text: "<quoted>", nested: Dict <maybe> }` || meta != `maybe, axon:"null"` {
-		t.Fatalf("structured type was lost: type=%q metadata=%q", typeName, meta)
+	source := `+Funcs {
+ f: Func {
+  a: Dict { nested: List [Str, Number], text: "a,b:c}" } <axon:"{a:1, b:2}">
+  b: Func (Str, Number)
+  returns: Obj?
+ }
+}`
+	f := ParseURIContent("fixture", source)["f"]
+	want := map[string]string{"a": `Dict { nested: List [Str, Number], text: "a,b:c}" }`, "b": "Func (Str, Number)"}
+	if !reflect.DeepEqual(f.ParamTypes, want) || f.ParamDefaults["a"] != "{a:1, b:2}" || f.ReturnType != "Obj?" {
+		t.Fatalf("structured type or metadata was lost: %#v", f)
 	}
 }
 

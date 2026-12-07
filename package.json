@@ -2,7 +2,7 @@
   "name": "axon-lsp",
   "displayName": "Axon LSP (Project Haystack)",
   "description": "LSP and Syntax Highlighting for the Axon programming language",
-  "version": "0.5.1",
+  "version": "0.6.1",
   "publisher": "mikeMelillo",
   "engines": {
     "vscode": "^1.80.0"
@@ -12,6 +12,7 @@
   ],
   "activationEvents": [
     "onLanguage:axon",
+    "onLanguage:trio",
     "onLanguage:xeto",
     "onLanguage:fantom",
     "onStartupFinished"
@@ -28,8 +29,14 @@
           "axon"
         ],
         "extensions": [
-          ".trio"
+          ".axon"
         ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "trio",
+        "aliases": ["Trio"],
+        "extensions": [".trio"],
         "configuration": "./language-configuration.json"
       },
       {
@@ -39,9 +46,10 @@
           "xeto"
         ],
         "extensions": [
-          ".xeto"
+          ".xeto",
+          ".xetod"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./xeto-language-configuration.json"
       },
       {
         "id": "fantom",
@@ -56,6 +64,12 @@
     ],
     "grammars": [
       {
+        "language": "trio",
+        "scopeName": "source.trio",
+        "path": "./syntaxes/trio.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.axon": "axon" }
+      },
+      {
         "language": "axon",
         "scopeName": "source.axon",
         "path": "./syntaxes/axon.tmLanguage.json"
@@ -63,7 +77,16 @@
       {
         "language": "xeto",
         "scopeName": "source.xeto",
-        "path": "./syntaxes/xeto.tmLanguage.json"
+        "path": "./syntaxes/xeto.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.axon": "axon",
+          "meta.embedded.block.js": "javascript",
+          "meta.embedded.block.python": "python",
+          "meta.embedded.block.markdown": "markdown",
+          "meta.embedded.block.svg": "xml",
+          "meta.embedded.block.xml": "xml",
+          "meta.embedded.block.html": "html"
+        }
       }
     ],
     "configuration": {
@@ -114,6 +137,10 @@
         "title": "Axon: Insert Func Block"
       },
       {
+        "command": "axonLsp.showResolution",
+        "title": "Xeto: Show Library Resolution"
+      },
+      {
         "command": "extension.openExternal",
         "title": "Open External URL"
       }
@@ -140,7 +167,9 @@
     "@types/node": "^16.11.7",
     "@types/vscode": "^1.80.0",
     "@vscode/vsce": "^4.0.0",
-    "typescript": "^5.1.6"
+    "typescript": "^5.1.6",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   },
   "repository": "https://github.com/mikeMelillo/axon-lsp"
 }

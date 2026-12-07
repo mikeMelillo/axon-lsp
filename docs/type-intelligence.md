@@ -24,6 +24,27 @@ or a complete Axon/Xeto language specification. Future work and review decisions
   and entry, not a hash of changing file contents. Replacement/deletion and
   directory reconciliation refresh indexed sources; recovery remains bounded
   and depends on VS Code watcher delivery.
+- Xeto catalog documents retain each declaration occurrence, source range and
+  leading documentation. Host navigation and search use selected library copies.
+  Duplicate spec or function declarations retain multiple definition targets
+  and cannot establish a unique nominal type. Confirmed inheritance up to a
+  requested base is useful even if an ancestor above it has an unsupported
+  header (e.g. an intersection). This does not infer structural conformance.
+- `go-server/internal/xeto` owns the shared source model for `.xeto` and
+  `.xetod`. `ParseDocument` retains named members, block relationships, metadata
+  entries, scalar ranges, and the operands and operators of type expressions.
+  The index and editor derive their views from that model. Manifest dependency
+  literals keep their source ranges; callers can distinguish a literal name
+  from unsupported or incomplete dependency syntax.
+- The host model uses byte spans and converts them to UTF-16 at the editor
+  boundary. It keeps comments, strings, and heredocs out of host structure and
+  preserves recoverable declarations after an incomplete edit. Axon bodies
+  retain their original text and host line mapping for the Axon parser.
+- Xeto authoring follows resolved single bases and intersection operands for
+  inherited slots and constrained completion. Branches that reach the same
+  declaration converge; a descendant override supersedes its ancestor.
+  Unrelated declarations stay ambiguous. This authoring graph does not change
+  Axon argument checking or attempt union resolution or structural fitting.
 - The index stores function signatures, coarse spec names, and a separate
   qualified nominal catalog. It is not a strict versioned namespace or structural
   slot graph. Older bundled catalogs may lack default metadata until regenerated.

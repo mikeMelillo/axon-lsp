@@ -4,12 +4,17 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-function harness() {
+function harness(props = () => ({ roots: [], watchDirs: [], files: [], rootSources: new Map() })) {
     let now = 100;
     let nextTimer = 0;
     const timers = new Map();
     const watchers = [];
     const notifications = [];
+    const requests = [];
+    const channels = new Map();
+    const registeredCommands = new Map();
+    const status = { visible: false, show() { this.visible = true; }, hide() { this.visible = false; }, dispose() {} };
+    let onActiveEditor;
     const directories = new Set(['/work/root/output.xeto']);
     const uri = fsPath => ({ fsPath, scheme: 'file', toString: () => `file://${fsPath}` });
     const disposable = () => ({ dispose() {} });
@@ -37,8 +42,17 @@ function harness() {
                 return watcher;
             }
         },
-        window: { createOutputChannel: () => ({ appendLine() {} }) },
-        commands: { registerCommand: disposable }, env: {}
+        StatusBarAlignment: { Right: 2 },
+        window: {
+            createStatusBarItem: () => status,
+            createOutputChannel(name) {
+                const channel = { lines: [], appendLine(line) { this.lines.push(line); }, clear() { this.lines.length = 0; }, show() {}, dispose() {} };
+                channels.set(name, channel);
+                return channel;
+            },
+            onDidChangeActiveTextEditor(listener) { onActiveEditor = listener; return disposable(); }
+        },
+        commands: { registerCommand(name, callback) { registeredCommands.set(name, callback); return disposable(); } }, env: {}
     };
     const exports = {};
     vm.runInNewContext(readFileSync(path.join(__dirname, 'out/extension.js'), 'utf8'), {
@@ -51,12 +65,28 @@ function harness() {
             if (name === 'path') return path;
             // Authoring behavior has its own scaffold.test.cjs harness.
             if (name === './scaffold') return { registerFuncScaffold() {} };
+            if (name === './props') return { resolveProps: props };
+            if (name === './resolution') {
+                const exports = {};
+                vm.runInNewContext(readFileSync(path.join(__dirname, 'out/resolution.js'), 'utf8'), {
+                    exports, require: module => module === 'vscode' ? vscode : require(module)
+                });
+                return exports;
+            }
             if (name === 'fs') return { existsSync: () => true, statSync: value => ({ isDirectory: () => directories.has(value) }) };
             if (name === 'vscode-languageclient/node') return {
                 TransportKind: { stdio: 0 },
                 LanguageClient: class {
                     onNotification() {} start() { return Promise.resolve(); }
                     sendNotification(method, params) { notifications.push({ method, params }); return Promise.resolve(); }
+                    sendRequest(method, params) {
+                        requests.push({ method, params });
+                        return Promise.resolve({
+                            workspaceRoots: ['/work/root'], externalRoots: ['/deps/src/xeto'], bundled: true,
+                            library: 'ph.points',
+                            candidates: [{ kind: 'Workspace source', location: '/work/root/ph.points' }]
+                        });
+                    }
                 }
             };
             throw new Error(`unexpected module ${name}`);
@@ -64,7 +94,13 @@ function harness() {
     });
     exports.activate(context);
     return {
-        watchers, notifications, timers,
+        watchers, notifications, timers, requests, status, channels,
+        command: name => registeredCommands.get(name)(),
+        edit(path, languageId, scheme = 'file') {
+            const editor = path ? { document: { languageId, uri: { ...uri(path), path, scheme, toString: () => `${scheme}:${path}` } } } : undefined;
+            vscode.window.activeTextEditor = editor;
+            onActiveEditor?.(editor);
+        },
         event: (kind, value) => watchers[1].listeners[kind](uri(value)),
         dispose: () => context.subscriptions.forEach(value => value.dispose()),
         async advance(duration) {
@@ -82,6 +118,30 @@ function harness() {
         }
     };
 }
+
+test('resolution status retains the project when viewing an archive and shows the server winner', async () => {
+    const h = harness(dirs => {
+        if (dirs[0] !== '/work/root/project') return { roots: [], watchDirs: [], files: [], rootSources: new Map() };
+        const props = '/work/root/project/xeto.props';
+        return { roots: ['/deps/src/xeto'], watchDirs: [], files: [props], rootSources: new Map([['/deps/src/xeto', props]]) };
+    });
+    assert.equal(h.status.visible, false);
+    h.edit('/work/root/project/edit.xeto', 'xeto');
+    assert.match(h.status.text, /Xeto: xeto\.props/);
+    h.edit('/xetolib/test/ph.points/air.xeto', 'xeto', 'axon-ext');
+    assert.match(h.status.text, /Xeto: xeto\.props/);
+    await h.command('axonLsp.showResolution');
+    const request = h.requests[0];
+    assert.equal(request.method, 'axonLsp/resolutionContext');
+    assert.equal(request.params.textDocument.uri, 'axon-ext:/xetolib/test/ph.points/air.xeto');
+    const summary = h.channels.get('Xeto Resolution').lines.join('\n');
+    assert.match(summary, /Project context: \/work\/root\/project/);
+    assert.match(summary, /Selected library copy: Workspace source: \/work\/root\/ph\.points/);
+    assert.match(summary, /Props: \/deps\/src\/xeto \(from \/work\/root\/project\/xeto\.props\)/);
+    h.edit('/work/root/notes.md', 'markdown');
+    assert.equal(h.status.visible, false);
+    h.dispose();
+});
 
 test('fresh events cannot restart detached retries or retain old paths', async () => {
     const h = harness();

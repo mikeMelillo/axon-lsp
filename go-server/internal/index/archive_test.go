@@ -72,7 +72,7 @@ func TestArchiveIndexLifecycle(t *testing.T) {
 			if got, ok := m.ArchiveContent(uri); !ok || got != content {
 				t.Fatal("missing entry content")
 			}
-			if len(m.GetDocumentSymbols(uri)) != 1 || len(m.GetWorkspaceSymbols("archiveOnly")) != 1 {
+			if len(m.GetDocumentSymbols(uri)) != 2 || len(m.GetWorkspaceSymbols("archiveOnly")) != 1 {
 				t.Fatal("missing navigation symbols")
 			}
 			m.UpdateDocument(uri, archiveText("injected", "Injected"))

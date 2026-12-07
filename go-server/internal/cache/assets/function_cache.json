@@ -342,7 +342,7 @@
       },
       {
         "name": "about",
-        "doc": "////////////////////////////////////////////////////////////////////////\nServer\n////////////////////////////////////////////////////////////////////////\n\nReturn summary information about the server. See [AboutInfo] for\nthe tags a server should report where applicable.  Vendors may add\ntheir own tags.\n\nSee [ph.doc::Ops#about].",
+        "doc": "Return summary information about the server. See [AboutInfo] for\nthe tags a server should report where applicable.  Vendors may add\ntheir own tags.\n\nSee [ph.doc::Ops#about].",
         "args_str": "()",
         "params": [],
         "return_type": "AboutInfo",
@@ -4278,7 +4278,7 @@
     "companionReadByName": [
       {
         "name": "companionReadByName",
-        "doc": "////////////////////////////////////////////////////////////////////////\nCompanion\n////////////////////////////////////////////////////////////////////////\n\nRead a companion spec or instance by name - see [fan.hx::ProjCompanion.readByName].\nExamples:\n\ncompanionReadByName(\"MySpec\")\ncompanionReadByName(\"my-instance\")",
+        "doc": "Read a companion spec or instance by name - see [fan.hx::ProjCompanion.readByName].\nExamples:\n\ncompanionReadByName(\"MySpec\")\ncompanionReadByName(\"my-instance\")",
         "args_str": "(name: Str, checked: Bool)",
         "params": [
           "name",
@@ -8346,7 +8346,7 @@
       },
       {
         "name": "diff",
-        "doc": "////////////////////////////////////////////////////////////////////////\nDatabase Writes\n////////////////////////////////////////////////////////////////////////\n\nConstruct a modification \"diff\" used by [Funcs.commit].  The orig should\nbe the instance which was read from the database, or it may be null\nonly if the add flag is passed.  Any tags to add/set/remove should\nbe included in the changes dict.\n\nThe following flags are supported:\n- `add`: indicates diff is adding new record\n- `remove`: indicates diff is removing record (in general you\nshould add `trash` tag instead of removing)\n- `transient`: indicate that this diff should not be flushed\nto persistent storage (it may or may not be persisted).\n- `force`: indicating that changes should be applied regardless\nof other concurrent changes which may be been applied after\nthe orig version was read (use with caution!)\n\nExamples:\n\n// create new record\ndiff(null, {dis:\"New Rec\", someMarker}, {add})\n\n// create new record with explicit id like Diff.makeAdd\ndiff(null, {id:151bd3c5-6ce3cb21, dis:\"New Rec\"}, {add})\n\n// set/add dis tag and remove oldTag\ndiff(orig, {dis:\"New Dis\", -oldTag})\n\n// set/add val tag transiently\ndiff(orig, {val:123}, {transient})",
+        "doc": "Construct a modification \"diff\" used by [Funcs.commit].  The orig should\nbe the instance which was read from the database, or it may be null\nonly if the add flag is passed.  Any tags to add/set/remove should\nbe included in the changes dict.\n\nThe following flags are supported:\n- `add`: indicates diff is adding new record\n- `remove`: indicates diff is removing record (in general you\nshould add `trash` tag instead of removing)\n- `transient`: indicate that this diff should not be flushed\nto persistent storage (it may or may not be persisted).\n- `force`: indicating that changes should be applied regardless\nof other concurrent changes which may be been applied after\nthe orig version was read (use with caution!)\n\nExamples:\n\n// create new record\ndiff(null, {dis:\"New Rec\", someMarker}, {add})\n\n// create new record with explicit id like Diff.makeAdd\ndiff(null, {id:151bd3c5-6ce3cb21, dis:\"New Rec\"}, {add})\n\n// set/add dis tag and remove oldTag\ndiff(orig, {dis:\"New Dis\", -oldTag})\n\n// set/add val tag transiently\ndiff(orig, {val:123}, {transient})",
         "args_str": "(orig: Dict?, changes: Dict?, flags: Dict?)",
         "params": [
           "orig",
@@ -11789,7 +11789,7 @@
       },
       {
         "name": "exts",
-        "doc": "////////////////////////////////////////////////////////////////////////\nExts\n////////////////////////////////////////////////////////////////////////\n\nReturn grid of exts:\n- name: library dotted name string\n- libBasis: basis enumeration string\n- extStatus: status enumeration string\n- other cols subject to change",
+        "doc": "Return grid of exts:\n- name: library dotted name string\n- libBasis: basis enumeration string\n- extStatus: status enumeration string\n- other cols subject to change",
         "args_str": "(opts: Dict?)",
         "params": [
           "opts"
@@ -12812,7 +12812,7 @@
       },
       {
         "name": "fits",
-        "doc": "Return if the given instance fits the spec via structural typing.\nUse [specFits()] to check structural typing between two types.\nAlso see [is()] and [specIs()] to check via nominal typing.  Use\n[fitsExplain()] to explain why fits returns true or false.\n\nIf the val is a Dict, then the default behavior is to only check\nthe dict's tags against the given spec.  In this mode all spec query\nslots are ignored.  Pass the `{graph}` option to also check\nqueries to validate the graph of entities.  For example, the graph\noption can be used with equip specs to validate required points.\n\nOptions:\n- `graph`: marker to also check graph of references such as required points\n- `ignoreRefs`: marker to not validate if refs exist or match target spec\n\nExamples:\n\nfits(\"foo\", Str)               \u003e\u003e  true\nfits(123, Str)                 \u003e\u003e  false\nfits(equipRec, Equip)          \u003e\u003e  true\nfits(equipRec, Site)           \u003e\u003e  false\nfits(vav, MyVavSpec)           \u003e\u003e validate tags only\nfits(vav, MyVavSpec, {graph})  \u003e\u003e validate tags and required points",
+        "doc": "Return if the given instance fits the spec via structural typing.\nUse [specFits()] to check structural typing between two types.\nAlso see [is()] and [specIs()] to check via nominal typing.  Use\n[fitsExplain()] to explain why fits returns true or false.\n\nIf the val is a Dict, then the default behavior is to only check\nthe dict's tags against the given spec.  In this mode all spec query\nslots are ignored.  Pass the `{graph}` option to also check\nqueries to validate the graph of entities.  For example, the graph\noption can be used with equip specs to validate required points.\n\n\nOptions:\n- `graph`: marker to also check graph of references such as required points\n- `ignoreRefs`: marker to not validate if refs exist or match target spec\n\nExamples:\n\nfits(\"foo\", Str)               \u003e\u003e  true\nfits(123, Str)                 \u003e\u003e  false\nfits(equipRec, Equip)          \u003e\u003e  true\nfits(equipRec, Site)           \u003e\u003e  false\nfits(vav, MyVavSpec)           \u003e\u003e validate tags only\nfits(vav, MyVavSpec, {graph})  \u003e\u003e validate tags and required points",
         "args_str": "(val: Obj?, spec: Spec, opts: Dict?)",
         "params": [
           "val",
@@ -13523,7 +13523,7 @@
       },
       {
         "name": "foldCols",
-        "doc": "Fold a set of columns in each row into a new folded column\nand return a new grid.  The columns to fold are selected by the\n`colSelector` function and removed from the result.  The selector\nmay be a list of string names or a function which takes a Col\nand returns true to select it.  The folding function uses same\nsemantics as [Funcs.fold].\n\nExample:\n\n// consider grid 'g' with the following structure:\na    b    c\n---  ---  ---\n1    10   100\n2    20   200\n\n// foldCols, add b and c together to create new bc column\ng.foldCols([\"b\", \"c\"], \"bc\", sum)\n\n// yields this grid:\na    bc\n---  ---\n1    110\n2    220\n\n// we could also replace list of col names with a function\ncolSel: col =\u003e col.name == \"b\" or col.name == \"c\"\ng.foldCols(colSel, \"bc\", sum)",
+        "doc": "Fold a set of columns in each row into a new folded column\nand return a new grid.  The columns to fold are selected by the\n`colSelector` function and removed from the result.  The selector\nmay be a list of string names or a function which takes a Col\nand returns true to select it.  The folding function uses same\nsemantics as [Funcs.fold].\n\n\nExample:\n\n// consider grid 'g' with the following structure:\na    b    c\n---  ---  ---\n1    10   100\n2    20   200\n\n// foldCols, add b and c together to create new bc column\ng.foldCols([\"b\", \"c\"], \"bc\", sum)\n\n// yields this grid:\na    bc\n---  ---\n1    110\n2    220\n\n// we could also replace list of col names with a function\ncolSel: col =\u003e col.name == \"b\" or col.name == \"c\"\ng.foldCols(colSel, \"bc\", sum)",
         "args_str": "(grid: Grid, colSelector: Obj, newColName: Str, fn: Func)",
         "params": [
           "grid",
@@ -16666,6 +16666,37 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "help",
+        "doc": "Print help summary or help on a specific command.\nExamples:\n\nhelp()        // print summary\nhelp(using)   // print help for the using function",
+        "args_str": "(func: Obj?)",
+        "params": [
+          "func"
+        ],
+        "param_types": {
+          "func": "Obj?"
+        },
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 21,
+              "character": 2
+            },
+            "end": {
+              "line": 21,
+              "character": 42
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "helpAll": [
@@ -16693,6 +16724,32 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "helpAll",
+        "doc": "Print help summary of every function",
+        "args_str": "()",
+        "params": [],
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 24,
+              "character": 2
+            },
+            "end": {
+              "line": 24,
+              "character": 33
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "hisClear": [
@@ -17516,7 +17573,7 @@
       },
       {
         "name": "hisRead",
-        "doc": "////////////////////////////////////////////////////////////////////////\nHistory\n////////////////////////////////////////////////////////////////////////\n\nRead time-series data from one or more historized points.  Both a\nsingle point read and a batch read are supported; the mode is\ndetermined by the presence of a `range` tag in the request grid meta.\n\nSingle request: a grid with exactly one row and following columns:\n- `id`: Ref identifier of the historized point\n- `range`: Str encoding of a date-time range\n\nSingle response: rows represent timestamp/value pairs with a DateTime\n`ts` column and a `val` column.  Grid meta:\n- `id`: Ref of the point read\n- `hisStart`: DateTime for the inclusive range start in the point's tz\n- `hisEnd`: DateTime for the exclusive range end in the point's tz\n\nBatch request: a grid with one or more rows, each with an `id` column.\nGrid meta:\n- `range`: Str encoding of a date-time range\n- `tz`: optional Str timezone name for the results\n\nBatch response: rows represent timestamp/value pairs with a DateTime\n`ts` column followed by value columns named \"v0\", \"v1\", \"v2\" and so on.\nEach value column's meta must include the point `id` tag, and the\ncolumns must be ordered according to the request grid.  Results are\njoined on a shared `ts` column for each unique timestamp; if a point\nhas no sample for a row then its cell is null.  Batch read requires\nthat all queried points share a configured timezone unless `tz` is\ngiven in the request meta.\n\nThe range Str is formatted as one of:\n- \"today\"\n- \"yesterday\"\n- \"{date}\"\n- \"{date},{date}\"\n- \"{dateTime},{dateTime}\"\n- \"{dateTime}\"  // anything after the given timestamp\n\nRanges are inclusive of the start timestamp and exclusive of the end\ntimestamp.  The date and dateTime options must be correctly Zinc\nencoded.  Date based ranges are inferred to run from midnight of the\nstarting date to midnight of the day after the ending date, using the\ntimezone of the point being queried.\n\nClients should query using the configured timezone of the point.  If a\ndifferent timezone is specified in the range then servers must convert\nto the point's configured timezone before executing the query.  Results\nare always in the point's configured timezone.\n\nSee [ph.doc::Ops#hisread].",
+        "doc": "Read time-series data from one or more historized points.  Both a\nsingle point read and a batch read are supported; the mode is\ndetermined by the presence of a `range` tag in the request grid meta.\n\nSingle request: a grid with exactly one row and following columns:\n- `id`: Ref identifier of the historized point\n- `range`: Str encoding of a date-time range\n\nSingle response: rows represent timestamp/value pairs with a DateTime\n`ts` column and a `val` column.  Grid meta:\n- `id`: Ref of the point read\n- `hisStart`: DateTime for the inclusive range start in the point's tz\n- `hisEnd`: DateTime for the exclusive range end in the point's tz\n\nBatch request: a grid with one or more rows, each with an `id` column.\nGrid meta:\n- `range`: Str encoding of a date-time range\n- `tz`: optional Str timezone name for the results\n\nBatch response: rows represent timestamp/value pairs with a DateTime\n`ts` column followed by value columns named \"v0\", \"v1\", \"v2\" and so on.\nEach value column's meta must include the point `id` tag, and the\ncolumns must be ordered according to the request grid.  Results are\njoined on a shared `ts` column for each unique timestamp; if a point\nhas no sample for a row then its cell is null.  Batch read requires\nthat all queried points share a configured timezone unless `tz` is\ngiven in the request meta.\n\nThe range Str is formatted as one of:\n- \"today\"\n- \"yesterday\"\n- \"{date}\"\n- \"{date},{date}\"\n- \"{dateTime},{dateTime}\"\n- \"{dateTime}\"  // anything after the given timestamp\n\nRanges are inclusive of the start timestamp and exclusive of the end\ntimestamp.  The date and dateTime options must be correctly Zinc\nencoded.  Date based ranges are inferred to run from midnight of the\nstarting date to midnight of the day after the ending date, using the\ntimezone of the point being queried.\n\nClients should query using the configured timezone of the point.  If a\ndifferent timezone is specified in the range then servers must convert\nto the point's configured timezone before executing the query.  Results\nare always in the point's configured timezone.\n\nSee [ph.doc::Ops#hisread].",
         "args_str": "(req: Grid)",
         "params": [
           "req"
@@ -25535,7 +25592,7 @@
       },
       {
         "name": "isSteadyState",
-        "doc": "////////////////////////////////////////////////////////////////////////\nMisc\n////////////////////////////////////////////////////////////////////////\n\nReturn [fan.hx::Runtime.isSteadyState]",
+        "doc": "Return [fan.hx::Runtime.isSteadyState]",
         "args_str": "()",
         "params": [],
         "return_type": "Bool",
@@ -26040,7 +26097,7 @@
       },
       {
         "name": "isWatched",
-        "doc": "////////////////////////////////////////////////////////////////////////\nWatches\n////////////////////////////////////////////////////////////////////////\n\nReturn if given record is under at least one watch.\nThe rec argument can be any value accepted by [toRecId()].",
+        "doc": "Return if given record is under at least one watch.\nThe rec argument can be any value accepted by [toRecId()].",
         "args_str": "(rec: Obj)",
         "params": [
           "rec"
@@ -27734,7 +27791,7 @@
       },
       {
         "name": "libs",
-        "doc": "////////////////////////////////////////////////////////////////////////\nLibs\n////////////////////////////////////////////////////////////////////////\n\nReturn grid of runtime xeto libs and current status:\n- name: library dotted name string\n- libBasis: basis enumeration string\n- libStatus: status enumeration string\n- other cols subject to change",
+        "doc": "Return grid of runtime xeto libs and current status:\n- name: library dotted name string\n- libBasis: basis enumeration string\n- libStatus: status enumeration string\n- other cols subject to change",
         "args_str": "(opts: Dict?)",
         "params": [
           "opts"
@@ -27960,6 +28017,39 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "load",
+        "doc": "Load the in-memory database from an Uri.  The uri must be have http/https\nscheme or reference a file on the local file system (using forward slash).\nThe filename must have one of the following file extensions: zinc, json,\ntrio, or csv.  Each record should define an `id` tag, or if missing then\nan id will assigned automatically.\n\nOptions:\n- shortIds: will swizzle all internal refs to short ids\n\nExamples:\n\n// load from the a local file\nload(`folder/site.json`)\n\n// load from the a local file and use short ids\nload(`folder/site.json`, {shortIds})\n\n// load from a HTTP URI\nload(`https://project-haystack.org/example/download/bravo.zinc`)",
+        "args_str": "(uri: Uri, opts: Dict?)",
+        "params": [
+          "uri",
+          "opts"
+        ],
+        "param_types": {
+          "opts": "Dict?",
+          "uri": "Uri"
+        },
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 59,
+              "character": 2
+            },
+            "end": {
+              "line": 59,
+              "character": 53
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "loadFuncs": [
@@ -31519,7 +31609,7 @@
     "nav": [
       {
         "name": "nav",
-        "doc": "////////////////////////////////////////////////////////////////////////\nNav\n////////////////////////////////////////////////////////////////////////\n\nNavigate a project for learning and discovery.  This operation allows\nservers to expose the database in a human-friendly tree (or graph)\nthat can be explored.\n\nRequest: a grid with a single row and a `navId` column.  If the grid\nis empty or navId is null, then the request is for the navigation root.\n\nResponse: a grid of navigation children for the navId specified by the\nrequest.  There is always a `navId` column that indicates the opaque\nidentifier used to navigate to the next level of that row.  If the\nnavId of a row is null, then the row is a leaf item with no children.\n\nNavigation rows do not necessarily correspond to entities in the\ndatabase.  However, if a navigation row has an `id` column, then it is\nsafe to assume the row maps to an entity.  Clients must treat the\nnavId as an opaque identifier.\n\nSee [ph.doc::Ops#nav].",
+        "doc": "Navigate a project for learning and discovery.  This operation allows\nservers to expose the database in a human-friendly tree (or graph)\nthat can be explored.\n\nRequest: a grid with a single row and a `navId` column.  If the grid\nis empty or navId is null, then the request is for the navigation root.\n\nResponse: a grid of navigation children for the navId specified by the\nrequest.  There is always a `navId` column that indicates the opaque\nidentifier used to navigate to the next level of that row.  If the\nnavId of a row is null, then the row is a leaf item with no children.\n\nNavigation rows do not necessarily correspond to entities in the\ndatabase.  However, if a navigation row has an `id` column, then it is\nsafe to assume the row maps to an entity.  Clients must treat the\nnavId as an opaque identifier.\n\nSee [ph.doc::Ops#nav].",
         "args_str": "(req: Grid)",
         "params": [
           "req"
@@ -32844,7 +32934,7 @@
       },
       {
         "name": "observables",
-        "doc": "////////////////////////////////////////////////////////////////////////\nObservables\n////////////////////////////////////////////////////////////////////////",
+        "doc": "",
         "args_str": "()",
         "params": [],
         "return_type": "Grid",
@@ -36669,7 +36759,7 @@
       },
       {
         "name": "pointWrite",
-        "doc": "////////////////////////////////////////////////////////////////////////\nPoint Write\n////////////////////////////////////////////////////////////////////////\n\nRead the current status of a writable point's priority array, or write\nto one of its levels.  The mode is determined by the presence of the\n`level` parameter.\n\nRead: pass only `id` and the response is a grid with the current\npriority array state:\n- `level`: number from 1 - 17 (17 is default)\n- `levelDis`: human description of the level\n- `val`: current value at the level or null\n- `who`: who last controlled the value at this level\n\nWrite parameters:\n- `id`: Ref identifier of the writable point\n- `level`: Number from 1-17 for the level to write\n- `val`: value to write, or null to auto the level\n- `who`: optional username/application name performing the write,\notherwise the authenticated user's display name is used\n- `duration`: Number with duration unit if setting level 8\n\nWrite response: empty grid\n\nA version 4 request carries the parameters as the columns of a\nsingle row request grid.\n\nSee [ph.doc::Ops#pointwrite].",
+        "doc": "Read the current status of a writable point's priority array, or write\nto one of its levels.  The mode is determined by the presence of the\n`level` parameter.\n\nRead: pass only `id` and the response is a grid with the current\npriority array state:\n- `level`: number from 1 - 17 (17 is default)\n- `levelDis`: human description of the level\n- `val`: current value at the level or null\n- `who`: who last controlled the value at this level\n\nWrite parameters:\n- `id`: Ref identifier of the writable point\n- `level`: Number from 1-17 for the level to write\n- `val`: value to write, or null to auto the level\n- `who`: optional username/application name performing the write,\notherwise the authenticated user's display name is used\n- `duration`: Number with duration unit if setting level 8\n\nWrite response: empty grid\n\nA version 4 request carries the parameters as the columns of a\nsingle row request grid.\n\nSee [ph.doc::Ops#pointwrite].",
         "args_str": "(id: Ref, level: Number?, val: Obj?, who: Str?, duration: Number?)",
         "params": [
           "id",
@@ -36986,6 +37076,39 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "print",
+        "doc": "Pretty print the given value.\n\nOptions:\n- spec: \"qname\" | \"own\" | \"effective\"\n- doc: include spec documentation comments\n- json: pretty print dict tree as JSON\n- text: output as plain text (not string literal)\n- escapeUnicode: escape string literals with non-ASCII chars\n- width: max width of output text",
+        "args_str": "(val: Obj?, opts: Dict?)",
+        "params": [
+          "val",
+          "opts"
+        ],
+        "param_types": {
+          "opts": "Dict?",
+          "val": "Obj?"
+        },
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 35,
+              "character": 2
+            },
+            "end": {
+              "line": 35,
+              "character": 55
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "projMeta": [
@@ -38198,6 +38321,32 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "quit",
+        "doc": "Exit the shell.",
+        "args_str": "()",
+        "params": [],
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 11,
+              "character": 2
+            },
+            "end": {
+              "line": 11,
+              "character": 30
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "random": [
@@ -38693,7 +38842,7 @@
       },
       {
         "name": "read",
-        "doc": "////////////////////////////////////////////////////////////////////////\nDatabase Reads\n////////////////////////////////////////////////////////////////////////\n\nRead from database the first record which matches [filter](ph.doc::Filters).\nIf no matches found throw UnknownRecErr or null based on checked\nflag.  If there are multiple matches it is indeterminate which one is\nreturned.  See [Funcs.readAll] for how filter works.\n\nExamples:\n\nread(site)                 // read any site rec\nread(site and dis==\"HQ\")   // read site rec with specific dis tag\nread(chiller)              // raise exception if no recs with chiller tag\nread(chiller, false)       // return null if no recs with chiller tag",
+        "doc": "Read from database the first record which matches [filter](ph.doc::Filters).\nIf no matches found throw UnknownRecErr or null based on checked\nflag.  If there are multiple matches it is indeterminate which one is\nreturned.  See [Funcs.readAll] for how filter works.\n\nExamples:\n\nread(site)                 // read any site rec\nread(site and dis==\"HQ\")   // read site rec with specific dis tag\nread(chiller)              // raise exception if no recs with chiller tag\nread(chiller, false)       // return null if no recs with chiller tag",
         "args_str": "(filter: Filter, checked: Bool = true)",
         "params": [
           "filter",
@@ -39247,7 +39396,7 @@
       },
       {
         "name": "readById",
-        "doc": "////////////////////////////////////////////////////////////////////////\nReads\n////////////////////////////////////////////////////////////////////////\n\nRead an entity by `id`.  If not found raise error or\nreturn null based on checked flag.  A null id behaves as\nan entity which is not found.\n\nExamples:\n\nreadById(@2b00f9dc-82690ed6)\nreadById(@2b00f9dc-82690ed6, false)",
+        "doc": "Read an entity by `id`.  If not found raise error or\nreturn null based on checked flag.  A null id behaves as\nan entity which is not found.\n\nExamples:\n\nreadById(@2b00f9dc-82690ed6)\nreadById(@2b00f9dc-82690ed6, false)",
         "args_str": "(id: Ref?, checked: Bool = true)",
         "params": [
           "id",
@@ -40534,6 +40683,32 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "refreshDisAll",
+        "doc": "Backdoor hook to refresh ref dis",
+        "args_str": "()",
+        "params": [],
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 66,
+              "character": 2
+            },
+            "end": {
+              "line": 66,
+              "character": 47
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "relDis": [
@@ -42568,6 +42743,32 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "scope",
+        "doc": "Print the variables in scope",
+        "args_str": "()",
+        "params": [],
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 38,
+              "character": 2
+            },
+            "end": {
+              "line": 38,
+              "character": 31
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "second": [
@@ -43746,6 +43947,37 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "showTrace",
+        "doc": "Set the show error trace flag.",
+        "args_str": "(flag: Bool)",
+        "params": [
+          "flag"
+        ],
+        "param_types": {
+          "flag": "Bool"
+        },
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 14,
+              "character": 2
+            },
+            "end": {
+              "line": 14,
+              "character": 47
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "sin": [
@@ -47799,7 +48031,7 @@
     "sysMeta": [
       {
         "name": "sysMeta",
-        "doc": "////////////////////////////////////////////////////////////////////////\nRuntime Meta\n////////////////////////////////////////////////////////////////////////\n\nReturn system meta as dict",
+        "doc": "Return system meta as dict",
         "args_str": "()",
         "params": [],
         "return_type": "Dict",
@@ -52419,7 +52651,7 @@
       },
       {
         "name": "toRecId",
-        "doc": "////////////////////////////////////////////////////////////////////////\nCoercion\n////////////////////////////////////////////////////////////////////////\n\nCoerce a value to a Ref identifier:\n- `Ref` returns itself\n- `Row` or `Dict`, return `id` tag\n- `Grid` return first row id",
+        "doc": "Coerce a value to a Ref identifier:\n- `Ref` returns itself\n- `Row` or `Dict`, return `id` tag\n- `Grid` return first row id",
         "args_str": "(val: Obj?)",
         "params": [
           "val"
@@ -54314,6 +54546,32 @@
         "source_version": "3.1.12",
         "source_id": "haxall31",
         "source_root": "haxall31"
+      },
+      {
+        "name": "unloadAll",
+        "doc": "Unload all the data from the in-memory database.\nThis is essentially a commit to remove all recs.",
+        "args_str": "()",
+        "params": [],
+        "return_type": "Obj?",
+        "kind": 3,
+        "location": {
+          "uri": "axon-ext:/haxall/4.0.6/hx.axonsh/funcs.xeto",
+          "range": {
+            "start": {
+              "line": 63,
+              "character": 2
+            },
+            "end": {
+              "line": 63,
+              "character": 35
+            }
+          }
+        },
+        "source_kind": "haxall",
+        "source_model": "specs",
+        "source_version": "4.0.6",
+        "source_id": "haxall40",
+        "source_root": "haxall40"
       }
     ],
     "upper": [
@@ -56776,7 +57034,7 @@
     "watchSub": [
       {
         "name": "watchSub",
-        "doc": "////////////////////////////////////////////////////////////////////////\nWatches\n////////////////////////////////////////////////////////////////////////\n\nCreate a new watch or add entities to an existing watch.\n\nIf the entities subscribed are themselves proxies for external data\nsources, then this operation should perform a downstream data refresh.\nIt is an implementation detail whether that refresh occurs\nsynchronously or asynchronously, so clients must expect that the\nlatest data might not be available until a subsequent poll.\n\nRequest: a row for each entity to subscribe with an `id` column of\nRef values.  Grid meta:\n- `watchDis`: debug/display string required when creating a new watch\n- `watchId`: Str watch identifier required to add entities to an\nexisting watch; if omitted the server must open a new watch\n- `lease`: optional Number with duration unit for the desired lease\nperiod (the server is free to ignore it)\n\nResponse: rows correspond to the current entity state of the requested\nidentifiers, each response row corresponding to the request grid and\nits respective row ordering.  If an id from the request was not found,\nthe response includes a row of all null cells.  Grid meta:\n- `watchId`: required Str identifier of the watch\n- `lease`: required Number with duration unit for the server assigned\nlease period\n\nClients may subscribe using an id which is not the server's canonical\nid.  The canonical id is the one returned in the response, and servers\nmust use that same id when polling.  Clients must not assume the\nrequest id equals the response id, but row ordering is guaranteed so\nclients can map between them.\n\nIf the response is an error grid then the client must assume the watch\nis no longer valid and open a new one.\n\nSee [ph.doc::Ops#watchsub].",
+        "doc": "Create a new watch or add entities to an existing watch.\n\nIf the entities subscribed are themselves proxies for external data\nsources, then this operation should perform a downstream data refresh.\nIt is an implementation detail whether that refresh occurs\nsynchronously or asynchronously, so clients must expect that the\nlatest data might not be available until a subsequent poll.\n\nRequest: a row for each entity to subscribe with an `id` column of\nRef values.  Grid meta:\n- `watchDis`: debug/display string required when creating a new watch\n- `watchId`: Str watch identifier required to add entities to an\nexisting watch; if omitted the server must open a new watch\n- `lease`: optional Number with duration unit for the desired lease\nperiod (the server is free to ignore it)\n\nResponse: rows correspond to the current entity state of the requested\nidentifiers, each response row corresponding to the request grid and\nits respective row ordering.  If an id from the request was not found,\nthe response includes a row of all null cells.  Grid meta:\n- `watchId`: required Str identifier of the watch\n- `lease`: required Number with duration unit for the server assigned\nlease period\n\nClients may subscribe using an id which is not the server's canonical\nid.  The canonical id is the one returned in the response, and servers\nmust use that same id when polling.  Clients must not assume the\nrequest id equals the response id, but row ordering is guaranteed so\nclients can map between them.\n\nIf the response is an error grid then the client must assume the watch\nis no longer valid and open a new one.\n\nSee [ph.doc::Ops#watchsub].",
         "args_str": "(req: Grid)",
         "params": [
           "req"

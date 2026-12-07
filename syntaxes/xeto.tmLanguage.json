@@ -5,6 +5,9 @@
     {
       "include": "#embedded-axon"
     },
+    { "name": "meta.embedded.block.js", "begin": "\\bjs\\s*:\\s*(-{3,})", "end": "\\1(?!-)", "patterns": [{ "include": "source.js" }] },
+    { "name": "meta.embedded.block.python", "begin": "\\bpy\\s*:\\s*(-{3,})", "end": "\\1(?!-)", "patterns": [{ "include": "source.python" }] },
+    { "name": "meta.embedded.block.markdown", "begin": "\\bmd\\s*:\\s*(-{3,})", "end": "\\1(?!-)", "patterns": [{ "include": "text.html.markdown" }] },
     {
       "include": "#comments"
     },
@@ -13,13 +16,33 @@
     },
     {
       "include": "#strings"
-    }
+    },
+    { "name": "comment.block.xeto", "begin": "/\\*", "end": "\\*/" },
+    { "name": "meta.metadata.xeto", "begin": "<", "end": ">", "beginCaptures": { "0": { "name": "punctuation.definition.metadata.begin.xeto" } }, "endCaptures": { "0": { "name": "punctuation.definition.metadata.end.xeto" } }, "patterns": [{ "include": "$self" }] },
+    { "name": "string.unquoted.heredoc.xeto", "begin": "(-{3,})", "end": "(?<!-)\\1(?!-)" },
+    { "name": "entity.name.type.mixin.xeto", "match": "\\+[A-Z][A-Za-z0-9_]*" },
+    { "name": "entity.name.tag.global.xeto", "match": "\\*[a-z]\\w*(?=\\s*:)" },
+    { "name": "entity.name.function.xeto", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*:(?!:)\\s*(?:sys::)?Func\\b)" },
+    { "name": "entity.name.type.xeto", "match": "\\b[A-Z][A-Za-z0-9_]*(?=\\s*:(?!:))" },
+    { "name": "entity.name.namespace.xeto", "match": "\\b[a-z][\\w.]*(?=::)" },
+    { "name": "support.type.xeto", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
+    { "name": "variable.other.property.xeto", "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*:(?!:))" },
+    { "name": "constant.language.xeto", "match": "\\b(?:true|false|null)\\b" },
+    { "name": "constant.numeric.xeto", "match": "\\b\\d+(?:\\.\\d+)?\\b" },
+    { "name": "keyword.operator.type.xeto", "match": "::|[?&|]" },
+    { "name": "variable.other.property.xeto", "match": "\\b[a-z_]\\w*\\b" }
   ],
   "repository": {
     "embedded-axon": {
       "name": "meta.embedded.block.axon",
-      "begin": "<axon:---",
-      "end": "--->",
+      "begin": "\\b(axon)(\\s*:)\\s*(-{3,})",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.heredoc.xeto" },
+        "2": { "name": "punctuation.separator.key-value.xeto" },
+        "3": { "name": "keyword.control.heredoc.begin.xeto" }
+      },
+      "end": "^\\s*(\\3)(?!-)(?=\\s*(?:[>,}\\])]|//|$))",
+      "endCaptures": { "1": { "name": "keyword.control.heredoc.end.xeto" } },
       "patterns": [
         {
           "include": "source.axon"
@@ -28,22 +51,26 @@
     },
     "comments": {
       "name": "comment.line.double-slash.xeto",
-      "match": "//.*$"
+      "begin": "//", "end": "$",
+      "patterns": [{ "name": "markup.underline.link.xeto", "match": "\\[[\\w.:]+\\]" }]
     },
     "references": {
       "name": "constant.other.reference.xeto",
       "match": "@[a-zA-Z0-9_.:~-]+"
     },
     "strings": {
-      "name": "string.quoted.double.xeto",
-      "begin": "\"",
-      "end": "\"",
       "patterns": [
-        {
-          "name": "constant.character.escape.xeto",
-          "match": "\\\\."
-        }
+        { "name": "string.quoted.triple.xeto", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [
+          { "include": "#escape" },
+          { "name": "meta.embedded.block.svg", "begin": "(?=<svg\\b)", "end": "(?<=</svg>)|(?=\"\"\")", "patterns": [{ "include": "text.xml" }] },
+          { "name": "meta.embedded.block.html", "begin": "(?=<html\\b)", "end": "(?<=</html>)|(?=\"\"\")", "patterns": [{ "include": "text.html.basic" }] },
+          { "name": "meta.embedded.block.xml", "begin": "(?=<\\?xml\\b)", "end": "(?=\"\"\")", "patterns": [{ "include": "text.xml" }] }
+        ] },
+        { "name": "string.quoted.double.xeto", "begin": "\"", "end": "\"|$", "patterns": [{ "include": "#escape" }] },
+        { "name": "string.quoted.single.xeto", "begin": "'", "end": "'|$", "patterns": [{ "include": "#escape" }] },
+        { "name": "string.quoted.other.xeto", "begin": "`", "end": "`", "patterns": [{ "include": "#escape" }] }
       ]
-    }
+    },
+    "escape": { "name": "constant.character.escape.xeto", "match": "\\\\." }
   }
 }

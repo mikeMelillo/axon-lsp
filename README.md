@@ -90,7 +90,38 @@ Workspace and external-path scans read `.xetolib` ZIP archives containing normal
 - Go to Definition opens archive entries as read-only virtual source documents.
 - Archive replacement and deletion refresh the index and invalidate stale entries. Changes are watched in both workspace and configured external directories.
 - Build-output directory creation/removal triggers debounced reconciliation, including configured roots that do not exist yet. Archive updates refresh caller diagnostics and use bounded recovery retries for files observed mid-write. VS Code watcher exclusions or writes completing after the retry window can still require another event or a window reload.
-- Archives are source inputs only, not editable Xeto documents. Diagnostics still apply only to `.trio` and `.xeto` documents.
+- Archives are read-only library sources. Editable `.xetod` instances also receive host brace diagnostics.
+
+### Xeto data, highlighting, and library discovery
+
+Open a `.xetod` instance such as `ph.points::DuctAirFlowSp { }` to complete
+its declared and inherited slots. Hover or jump from a key to its declaring
+spec, including in nested typed dicts. Unqualified types use the nearest
+indexed `lib.xeto`; enum slots offer their declared values. The document
+outline and folding describe the instance without adding it to workspace
+symbol search.
+
+The desktop extension searches ancestors of the active source and selected
+workspace roots for `xeto.props`, then `fan.props`. The first `path=` line
+lists semicolon-separated paths relative to that file. The containing project
+and each listed project contribute `src/xeto` and `lib/xeto` in that order.
+Workspace sources and explicitly configured `axonLsp.externalPaths` keep
+priority over these discovered dependencies; bundled libraries are the fallback.
+Creating, editing, or deleting a props file refreshes discovery.
+
+Click **Xeto: …** beside the language mode, or run **Xeto: Show Library
+Resolution**, to see the active file's owning library, ordered search roots,
+and selected library copy. In an archive view, the report shows both the
+archive source and the copy used for navigation while retaining the project
+that supplied the archive.
+
+TextMate highlighting works before the index loads. Xeto specs and data files
+share host syntax, while Axon heredocs and Trio `src:` fields reuse the standalone
+Axon grammar. In Trio records, `name`, `navName`, and `dis` values use the
+function-name color; other tag values use docstring highlighting. JavaScript,
+Python, and Markdown heredocs delegate to their VS
+Code grammars. Semantic highlighting adds resolved types, functions, properties,
+and bracketed type references in documentation on themes that enable it.
 - Library dependency resolution and library/version selection are not implemented; archives follow the existing source-root precedence.
 - Invalid archives are skipped. Each archive is limited to 128 MiB compressed input, 4,096 entries, 4 MiB of central-directory metadata, 8 MiB per decompressed entry, and 64 MiB total decompressed content. Unsafe entry paths and duplicate paths are rejected; non-Xeto resources also count toward these limits. ZIP64, multi-disk archives, and nonstandard layouts requiring ZIP offset recovery are unsupported.
 
@@ -224,6 +255,42 @@ Disable `axonLsp.funcBlockPreview` to hide previews (VS Code's inline suggestion
 must also be enabled to display them);
 `Axon: Insert Func Block` and the `Func block` completion remain available.
 Previews are limited to the active single cursor and skip existing bodies.
+
+### Xeto spec search, navigation and contracts
+
+Use **Go to Symbol in Workspace** to search by short or qualified name (for
+example `AirFlowSp` or `ph.points::AirFlowSp`). Results include ordinary Xeto
+specs as classes, callable function specs, and bundled fallbacks. The container
+identifies the library: `acme::AirFlowSp` is distinct from `ph.points::AirFlowSp`.
+The document outline shows declarations in the actual file.
+
+In `checkFlow: Func { point: ph.points::AirFlowSp, returns: Bool }`, hover over
+`AirFlowSp` for its base and docs, or go to its declaration in `air.xeto`. Type
+completion is available after a declaration/slot colon, including `ph.points::`.
+Unqualified names use the source library, `sys` and declared dependencies.
+`ph.points::DuctAirFlowSp` can satisfy this contract by its declared base.
+
+Direct slots appear under their specs in the document outline. On a new line
+in a spec body, completion suggests inherited slots with their declared type,
+documentation, and declaring spec. Inheritance follows declared bases and
+intersections. A nearer override wins over its ancestor, and an unrelated
+conflict offers each definition location without guessing a slot type.
+Unresolved bases and unions can limit the suggestions.
+
+Inside `<…>`, completion offers documented metadata from `sys::Spec`, or from
+`sys::Lib` for the manifest pragma. An open `lib.xeto` warns on literal
+dependencies missing from the index. The warning clears when the library is
+indexed. Choice values and `Query<of:…>` entries in `.xeto` and `.xetod`
+suggest concrete types with a provable declared relationship to the constraint.
+
+For named specs the editor selects a **whole library copy**: editable workspace,
+workspace archive, configured external roots in order, then bundled libraries.
+A second copy is not a duplicate declaration. Two declarations of the same name
+in a selected named library are errors: each name links to the other occurrences,
+search shows one row, and definition lookup offers all targets. This includes
+named functions in separate `+Funcs` blocks; reopening `+Funcs` itself is valid.
+Loose directories without a library manifest do not claim a global namespace.
+These features do not require runtime library loading or structural fitting.
 
 ### Xeto structural errors (0.5.0)
 
