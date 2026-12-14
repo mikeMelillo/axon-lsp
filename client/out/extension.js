@@ -45,6 +45,7 @@ const node_1 = require("vscode-languageclient/node");
 let client;
 let showResolution;
 function activate(context) {
+    registerMcpProvider(context);
     context.subscriptions.push(vscode_1.commands.registerCommand('axonLsp.showResolution', () => {
         return showResolution?.() ?? vscode_1.window.showInformationMessage('Open an Axon, Trio, or Xeto source file to view its resolution.');
     }));
@@ -70,6 +71,52 @@ function activate(context) {
         return;
     }
     startLanguageClient(context);
+}
+function registerMcpProvider(context) {
+    // Keep the language client usable on older VS Code versions.
+    if (!vscode_1.lm?.registerMcpServerDefinitionProvider || !vscode_1.McpStdioServerDefinition)
+        return;
+    const changed = new vscode_1.EventEmitter();
+    context.subscriptions.push(changed, vscode_1.workspace.onDidChangeWorkspaceFolders(() => changed.fire()), vscode_1.workspace.onDidGrantWorkspaceTrust(() => changed.fire()), vscode_1.workspace.onDidChangeConfiguration(event => {
+        if (event.affectsConfiguration('axonLsp'))
+            changed.fire();
+    }), vscode_1.lm.registerMcpServerDefinitionProvider('axonLsp.review', {
+        onDidChangeMcpServerDefinitions: changed.event,
+        provideMcpServerDefinitions() {
+            if (!vscode_1.workspace.isTrusted)
+                return [];
+            const folders = (vscode_1.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
+            if (!folders.length)
+                return [];
+            let binary;
+            try {
+                binary = resolveServerBinary(context);
+            }
+            catch {
+                return [];
+            }
+            const settings = readServerSettings();
+            const selected = settings.indexAllWorkspaceFolders ? folders : folders.slice(0, 1);
+            return selected.map(folder => {
+                const args = ['mcp', '--workspace', folder.uri.fsPath, '--mode', settings.mode];
+                if (settings.ignoreBundledXetoCache)
+                    args.push('--ignore-bundled-xeto-cache');
+                if (!settings.warnMissingArguments)
+                    args.push('--warn-missing-arguments=false');
+                for (const root of settings.externalPaths)
+                    args.push('--external-path', path.resolve(root));
+                for (const other of selected) {
+                    if (other !== folder)
+                        args.push('--include-workspace', other.uri.fsPath);
+                }
+                const label = selected.length === 1 ? 'Axon Review' : `Axon Review (${folder.name})`;
+                const definition = new vscode_1.McpStdioServerDefinition(label, binary, args, {}, context.extension.packageJSON.version);
+                definition.cwd = folder.uri;
+                return definition;
+            });
+        },
+        resolveMcpServerDefinition: definition => vscode_1.workspace.isTrusted ? definition : undefined
+    }));
 }
 function hasAxonDocumentOpen() {
     return vscode_1.workspace.textDocuments.some(isAxonDocument)
@@ -411,19 +458,22 @@ function startLanguageClient(context) {
         vscode_1.env.openExternal(vscode_1.Uri.parse(url));
     }));
 }
-function readProjectResolution(activeDir) {
+function readServerSettings() {
     const config = vscode_1.workspace.getConfiguration('axonLsp');
     const workspaceRoot = vscode_1.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const indexAllWorkspaceFolders = config.get('indexAllWorkspaceFolders', false);
-    const configuredPaths = normalizeConfiguredPaths(config.get('externalPaths', []), workspaceRoot);
-    const props = propsContext(indexAllWorkspaceFolders, activeDir);
-    const settings = {
-        externalPaths: [...new Set([...configuredPaths, ...props.roots])],
-        indexAllWorkspaceFolders,
+    return {
+        externalPaths: normalizeConfiguredPaths(config.get('externalPaths', []), workspaceRoot),
+        indexAllWorkspaceFolders: config.get('indexAllWorkspaceFolders', false),
         mode: config.get('mode', 'auto'),
         ignoreBundledXetoCache: config.get('ignoreBundledXetoCache', false),
         warnMissingArguments: config.get('warnMissingArguments', true)
     };
+}
+function readProjectResolution(activeDir) {
+    const settings = readServerSettings();
+    const configuredPaths = settings.externalPaths;
+    const props = propsContext(settings.indexAllWorkspaceFolders, activeDir);
+    settings.externalPaths = [...new Set([...configuredPaths, ...props.roots])];
     return { settings, configuredPaths, props };
 }
 function projectDirectory(active) {

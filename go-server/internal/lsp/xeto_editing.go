@@ -79,27 +79,3 @@ func (r *dataResolver) constraintCompletions(doc *xeto.Document, pos index.Posit
 	replace := index.Range{Start: index.Position{Line: line, Character: start}, End: index.Position{Line: endLine, Character: end}}
 	return r.manager.ConstraintCompletions(r.context, constraint, prefix, replace), true
 }
-
-func (s *Server) manifestDiagnostics(doc *xeto.Document) []index.Diagnostic {
-	manifest, deps, supported := doc.ManifestDependencies()
-	if !manifest || !supported {
-		return nil
-	}
-	var diagnostics []index.Diagnostic
-	for _, dep := range deps {
-		if !s.manager.MissingLibrary(dep.Name) {
-			continue
-		}
-		startLine, startCol := doc.Position(dep.Range.Start + 1)
-		endLine, endCol := doc.Position(dep.Range.End - 1)
-		diagnostics = append(diagnostics, index.Diagnostic{
-			Range: index.Range{
-				Start: index.Position{Line: startLine, Character: startCol},
-				End:   index.Position{Line: endLine, Character: endCol},
-			},
-			Severity: 2,
-			Message:  "Xeto dependency \"" + dep.Name + "\" was not found in indexed libraries",
-		})
-	}
-	return diagnostics
-}

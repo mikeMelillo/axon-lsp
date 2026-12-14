@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { resolveProps } from './props';
 import { createResolutionView, ResolutionContext } from './resolution';
 import { registerFuncScaffold } from './scaffold';
-import { workspace, ExtensionContext, ExtensionMode, window, commands, env, Uri, TextDocument, EventEmitter, RelativePattern, FileSystemWatcher } from 'vscode';
+import { workspace, ExtensionContext, ExtensionMode, window, commands, env, Uri, TextDocument, EventEmitter, RelativePattern, FileSystemWatcher, lm, McpStdioServerDefinition } from 'vscode';
 import {
     LanguageClient,
     LanguageClientOptions,
@@ -15,6 +15,7 @@ let client: LanguageClient | undefined;
 let showResolution: (() => Promise<void>) | undefined;
 
 export function activate(context: ExtensionContext) {
+    registerMcpProvider(context);
     context.subscriptions.push(commands.registerCommand('axonLsp.showResolution', () => {
         return showResolution?.() ?? window.showInformationMessage('Open an Axon, Trio, or Xeto source file to view its resolution.');
     }));
@@ -39,6 +40,50 @@ export function activate(context: ExtensionContext) {
     }
 
     startLanguageClient(context);
+}
+
+function registerMcpProvider(context: ExtensionContext): void {
+    // Keep the language client usable on older VS Code versions.
+    if (!lm?.registerMcpServerDefinitionProvider || !McpStdioServerDefinition) return;
+    const changed = new EventEmitter<void>();
+    context.subscriptions.push(
+        changed,
+        workspace.onDidChangeWorkspaceFolders(() => changed.fire()),
+        workspace.onDidGrantWorkspaceTrust(() => changed.fire()),
+        workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration('axonLsp')) changed.fire();
+        }),
+        lm.registerMcpServerDefinitionProvider('axonLsp.review', {
+            onDidChangeMcpServerDefinitions: changed.event,
+            provideMcpServerDefinitions() {
+                if (!workspace.isTrusted) return [];
+                const folders = (workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
+                if (!folders.length) return [];
+                let binary: string;
+                try {
+                    binary = resolveServerBinary(context);
+                } catch {
+                    return [];
+                }
+                const settings = readServerSettings();
+                const selected = settings.indexAllWorkspaceFolders ? folders : folders.slice(0, 1);
+                return selected.map(folder => {
+                    const args = ['mcp', '--workspace', folder.uri.fsPath, '--mode', settings.mode];
+                    if (settings.ignoreBundledXetoCache) args.push('--ignore-bundled-xeto-cache');
+                    if (!settings.warnMissingArguments) args.push('--warn-missing-arguments=false');
+                    for (const root of settings.externalPaths) args.push('--external-path', path.resolve(root));
+                    for (const other of selected) {
+                        if (other !== folder) args.push('--include-workspace', other.uri.fsPath);
+                    }
+                    const label = selected.length === 1 ? 'Axon Review' : `Axon Review (${folder.name})`;
+                    const definition = new McpStdioServerDefinition(label, binary, args, {}, context.extension.packageJSON.version);
+                    definition.cwd = folder.uri;
+                    return definition;
+                });
+            },
+            resolveMcpServerDefinition: definition => workspace.isTrusted ? definition : undefined
+        })
+    );
 }
 
 function hasAxonDocumentOpen(): boolean {
@@ -403,19 +448,23 @@ interface ServerSettings {
     warnMissingArguments: boolean;
 }
 
-function readProjectResolution(activeDir?: string) {
+function readServerSettings(): ServerSettings {
     const config = workspace.getConfiguration('axonLsp');
     const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const indexAllWorkspaceFolders = config.get<boolean>('indexAllWorkspaceFolders', false);
-    const configuredPaths = normalizeConfiguredPaths(config.get<string[]>('externalPaths', []), workspaceRoot);
-    const props = propsContext(indexAllWorkspaceFolders, activeDir);
-    const settings: ServerSettings = {
-        externalPaths: [...new Set([...configuredPaths, ...props.roots])],
-        indexAllWorkspaceFolders,
+    return {
+        externalPaths: normalizeConfiguredPaths(config.get<string[]>('externalPaths', []), workspaceRoot),
+        indexAllWorkspaceFolders: config.get<boolean>('indexAllWorkspaceFolders', false),
         mode: config.get<string>('mode', 'auto'),
         ignoreBundledXetoCache: config.get<boolean>('ignoreBundledXetoCache', false),
         warnMissingArguments: config.get<boolean>('warnMissingArguments', true)
     };
+}
+
+function readProjectResolution(activeDir?: string) {
+    const settings = readServerSettings();
+    const configuredPaths = settings.externalPaths;
+    const props = propsContext(settings.indexAllWorkspaceFolders, activeDir);
+    settings.externalPaths = [...new Set([...configuredPaths, ...props.roots])];
     return { settings, configuredPaths, props };
 }
 

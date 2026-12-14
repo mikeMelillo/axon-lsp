@@ -58,6 +58,48 @@ The language server is bundled as a platform-specific Go binary inside the exten
 - macOS x64 / arm64
 - Windows x64 / arm64
 
+## Use Axon Review in an MCP client
+
+In VS Code 1.101 or later, open a trusted folder and look for **Axon Review**
+under **MCP: List Servers**. The extension registers its bundled executable
+automatically; no `mcp.json` is needed. Enable or start the server when prompted
+by VS Code. The first workspace folder is used by default;
+`axonLsp.indexAllWorkspaceFolders` exposes a server for each selected folder.
+
+For other clients, extract the standalone archive for your platform and
+configure it as a local stdio MCP server. For clients that use an
+`mcpServers` object, for example:
+
+```json
+{
+  "mcpServers": {
+    "axon-review": {
+      "command": "/path/to/extracted/bin/axon-lsp-linux-x64",
+      "args": ["mcp", "--workspace", "/absolute/path/to/project"]
+    }
+  }
+}
+```
+
+- **`check_axon`** takes `path` relative to the workspace. Omit `source` to
+  check the saved file, or pass complete draft text in `source`, including for
+  a new file. Supports `.axon`, `.trio`, `.xeto`, and `.xetod`. Results include
+  structured diagnostics with zero-based lines and UTF-16 columns. The checker
+  reports static findings; it does not run Axon or edit the working tree.
+- **`explain_resolution`** takes the same `path` and reports the workspace
+  roots, props files, and the chosen copy of the owning Xeto library.
+
+For instance, ask an agent to review `src/xeto/controls/funcs.xeto` and use
+`check_axon` to distinguish static diagnostics from its review observations.
+The server reads project `xeto.props` / `fan.props` and supports repeatable
+`--external-path` arguments for explicit libraries. `axon-lsp mcp --help`
+lists the settings available without VS Code.
+
+**Building or distributing:** Go 1.25+ is required to build from source. Run
+`npm run package:mcp` to create all six standalone archives and `SHA256SUMS`
+under `build/mcp/<version>/`. These can be attached to the same release as the
+VSIX; users of the prebuilt archives need neither Go nor VS Code.
+
 ## Configuration
 
 The extension works out of the box with its bundled function cache and workspace scanning.

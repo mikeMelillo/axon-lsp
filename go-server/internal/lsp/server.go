@@ -982,7 +982,7 @@ func (s *Server) publishDiagnostics(uri string, saved ...bool) error {
 	}
 
 	ext := strings.ToLower(filepath.Ext(pathFromURI(uri)))
-	if ext != ".trio" && ext != ".xeto" && ext != ".xetod" {
+	if ext != ".axon" && ext != ".trio" && ext != ".xeto" && ext != ".xetod" {
 		return nil
 	}
 
@@ -998,28 +998,14 @@ func (s *Server) publishDiagnostics(uri string, saved ...bool) error {
 	if !ok {
 		return nil
 	}
-	diagnostics := []index.Diagnostic{}
-	if ext == ".trio" {
-		diagnostics = append(diagnostics, diag.ValidateWithMissingArgumentWarnings(uri, doc, s.manager, s.warnMissingArguments())...)
-	} else {
-		syntax := s.xetoDocument(uri)
-		if syntax == nil {
-			return nil
-		}
-		if ext == ".xeto" {
-			diagnostics = append(diagnostics, s.validateEmbeddedFunctions(uri, syntax.Functions(uri))...)
-			diagnostics = append(diagnostics, s.manager.DuplicateDiagnostics()[uri]...)
-			if filepath.Base(pathFromURI(uri)) == "lib.xeto" {
-				diagnostics = append(diagnostics, s.manifestDiagnostics(syntax)...)
-			}
-		}
-		for _, issue := range syntax.StructuralErrors(len(saved) > 0 && saved[0]) {
-			diagnostics = append(diagnostics, index.Diagnostic{
-				Range:   index.Range{Start: index.Position{Line: issue.Line, Character: issue.Character}, End: index.Position{Line: issue.Line, Character: issue.Character + issue.Length}},
-				Message: issue.Message, Severity: 1,
-			})
-		}
+	var syntax *xeto.Document
+	if ext == ".xeto" || ext == ".xetod" {
+		syntax = s.xetoDocument(uri)
 	}
+	diagnostics := diag.CheckDocument(uri, doc, syntax, s.manager, diag.DocumentOptions{
+		WarnMissingArguments: s.warnMissingArguments(),
+		IncludeMissingBraces: len(saved) > 0 && saved[0],
+	})
 	return s.writeNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{URI: uri, Diagnostics: diagnostics})
 }
 
@@ -1262,32 +1248,7 @@ func callAtPosition(region embeddedRegionView, pos index.Position) (string, int,
 }
 
 func (s *Server) validateEmbeddedAxon(uri, doc string) []index.Diagnostic {
-	return s.validateEmbeddedFunctions(uri, xeto.ParseDocument(doc).Functions(uri))
-}
-
-func (s *Server) validateEmbeddedFunctions(uri string, parsed map[string]xeto.ParsedFunction) []index.Diagnostic {
-	if len(parsed) == 0 {
-		serverLog.Printf("diagnostics xeto no funcs uri=%s", uri)
-		return nil
-	}
-	all := []index.Diagnostic{}
-	first := true
-	for _, fn := range parsed {
-		if fn.Embedded == nil || strings.TrimSpace(fn.Embedded.Text) == "" {
-			serverLog.Printf("diagnostics xeto skip fn=%s uri=%s embedded=%t empty=%t", fn.Name, uri, fn.Embedded != nil, fn.Embedded == nil || strings.TrimSpace(fn.Embedded.Text) == "")
-			continue
-		}
-		serverLog.Printf("diagnostics xeto validate fn=%s uri=%s region=%d:%d", fn.Name, uri, fn.Embedded.StartLine, fn.Embedded.EndLine)
-		diagnostics := diag.ValidateRegionWithTypes(uri, fn.Embedded.Text, s.manager, first, s.warnMissingArguments(), fn.ParamTypes)
-		first = false
-		for _, d := range diagnostics {
-			all = append(all, mapEmbeddedDiagnostic(fn.Embedded, d))
-		}
-	}
-	if first {
-		s.manager.ClearReferencesForURI(uri)
-	}
-	return all
+	return diag.ValidateEmbeddedFunctions(uri, xeto.ParseDocument(doc).Functions(uri), s.manager, s.warnMissingArguments())
 }
 
 func (s *Server) warnMissingArguments() bool {
@@ -1366,17 +1327,6 @@ func (s *Server) embeddedRegionAt(uri string, pos index.Position) (embeddedRegio
 	serverLog.Printf("embeddedRegionAt hit uri=%s pos=%d:%d fn=%s region=%d:%d inner=%d:%d", uri, pos.Line, pos.Character, embeddedFuncName(fn), region.StartLine, region.EndLine, inner.Line, inner.Character)
 	masked := lexer.MaskComments(region.Text)
 	return embeddedRegionView{region: region, lines: strings.Split(masked.Text, "\n")}, fn, inner, true
-}
-
-func mapEmbeddedDiagnostic(region *xeto.EmbeddedAxonRegion, diagnostic index.Diagnostic) index.Diagnostic {
-	return index.Diagnostic{
-		Range: index.Range{
-			Start: index.Position{Line: region.StartLine + diagnostic.Range.Start.Line, Character: diagnostic.Range.Start.Character},
-			End:   index.Position{Line: region.StartLine + diagnostic.Range.End.Line, Character: diagnostic.Range.End.Character},
-		},
-		Message:  diagnostic.Message,
-		Severity: diagnostic.Severity,
-	}
 }
 
 func embeddedFuncName(fn *xeto.ParsedFunction) string {

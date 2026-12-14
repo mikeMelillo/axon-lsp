@@ -140,6 +140,10 @@ func (m *Manager) DuplicateDiagnostics() map[string][]Diagnostic {
 	return m.duplicateDiagnostics
 }
 
+func (m *Manager) DuplicatesForURI(uri string) []Diagnostic {
+	return m.DuplicateDiagnostics()[normalizeSourceURI(uri)]
+}
+
 func siteLocation(site typeinfo.SymbolSite) Location {
 	return Location{URI: site.URI, Range: Range{Start: Position{site.Line, site.Column}, End: Position{site.Line, site.Column + len(site.Name)}}}
 }

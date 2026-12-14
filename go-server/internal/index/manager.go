@@ -875,6 +875,23 @@ func removeDocumentSymbols(existing map[string][]DocumentSymbol, files, keep map
 }
 
 func scanRoot(root string, onFile func(uri string, symbols map[string]Symbol, docs []DocumentSymbol, syntax *xeto.Document), onArchive func(string, map[string]string)) {
+	walkSourceFiles(root, func(path string) {
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			return
+		}
+		if strings.EqualFold(filepath.Ext(path), ".xetolib") {
+			if entries, err := readArchive(path); err == nil {
+				onArchive(path, entries)
+			}
+			return
+		}
+		uri := fileURI(path)
+		symbols, docs, syntax := parseURIContent(uri, mustReadFile(path))
+		onFile(uri, symbols, docs, syntax)
+	})
+}
+
+func walkSourceFiles(root string, visit func(string)) {
 	if root == "" {
 		return
 	}
@@ -888,18 +905,10 @@ func scanRoot(root string, onFile func(uri string, symbols map[string]Symbol, do
 			}
 			return nil
 		}
-		if strings.EqualFold(filepath.Ext(path), ".xetolib") {
-			if entries, err := readArchive(path); err == nil {
-				onArchive(path, entries)
-			}
-			return nil
+		if (d.Type().IsRegular() || d.Type()&os.ModeSymlink != 0) &&
+			(strings.EqualFold(filepath.Ext(path), ".xetolib") || isSupportedSourcePath(path)) {
+			visit(path)
 		}
-		if !isSupportedSourcePath(path) {
-			return nil
-		}
-		uri := fileURI(path)
-		symbols, docs, syntax := parseURIContent(uri, mustReadFile(path))
-		onFile(uri, symbols, docs, syntax)
 		return nil
 	})
 }

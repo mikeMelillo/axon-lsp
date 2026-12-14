@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,23 +37,45 @@ if (process.argv.includes('--host')) {
   console.log(`Host-only build: ${host[2]}`);
 }
 
+const modules = new Map();
 for (const [goos, goarch, label] of targets) {
   const fileName = goos === 'windows' ? `axon-lsp-${label}.exe` : `axon-lsp-${label}`;
   const outputPath = path.join(outputDir, fileName);
-  const result = spawnSync('go', ['build', '-o', outputPath, './cmd/axon-lsp'], {
+  const options = {
     cwd: path.join(repoRoot, 'go-server'),
-    stdio: 'inherit',
     env: {
       ...process.env,
       CGO_ENABLED: '0',
       GOOS: goos,
       GOARCH: goarch
     }
-  });
+  };
+  const result = spawnSync('go', ['build', '-o', outputPath, './cmd/axon-lsp'], { ...options, stdio: 'inherit' });
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
   if (goos !== 'windows') {
     chmodSync(outputPath, 0o755);
   }
+  const listing = spawnSync('go', [
+    'list', '-deps', '-f', '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{"\\t"}}{{.Dir}}{{end}}{{end}}',
+    './cmd/axon-lsp'
+  ], { ...options, encoding: 'utf8' });
+  if (listing.status !== 0) {
+    console.error(listing.error?.message ?? listing.stderr);
+    process.exit(listing.status ?? 1);
+  }
+  for (const line of listing.stdout.split(/\r?\n/)) {
+    const [name, directory] = line.split('\t');
+    if (directory) modules.set(name, directory);
+  }
 }
+
+const notices = ['Licenses and notices for Go dependencies linked into Axon LSP.\n'];
+for (const [name, directory] of [...modules].sort(([a], [b]) => a.localeCompare(b))) {
+  const files = readdirSync(directory).filter(file => /^(LICENSE|COPYING|NOTICE)([._-].+)?$/i.test(file)).sort();
+  for (const file of files) {
+    notices.push(`\n=== ${name} — ${file} ===\n\n${readFileSync(path.join(directory, file), 'utf8')}`);
+  }
+}
+writeFileSync(path.join(outputDir, 'THIRD_PARTY_GO_LICENSES.txt'), notices.join('\n'));
