@@ -166,9 +166,10 @@
     "test:client": "npm run compile && node --test client/*.test.cjs",
     "bench:go": "sh -c 'cd go-server && go test -run ^$ -bench . -benchmem ./internal/index'",
     "build:all": "npm run compile && npm run build:server",
-    "package": "npm run build:all && vsce package -o build",
+    "package": "node -e \"require('node:fs').mkdirSync('build',{recursive:true})\" && vsce package -o build",
+    "package:all": "npm run package && node ./scripts/package-mcp.mjs --include-vsix",
     "package:mcp": "npm run build:server && node ./scripts/package-mcp.mjs",
-    "publish": "npm run build:all && vsce publish"
+    "publish": "vsce publish"
   },
   "devDependencies": {
     "@types/node": "^16.11.7",

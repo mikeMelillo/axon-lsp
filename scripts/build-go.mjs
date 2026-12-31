@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const outputDir = path.join(repoRoot, 'bin');
+const { version } = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+const versionFlag = `-X github.com/mikeMelillo/axon-lsp/go-server/internal/lsp.Version=${version}`;
 
 if (!existsSync(outputDir)) {
   mkdirSync(outputDir, { recursive: true });
@@ -50,7 +52,7 @@ for (const [goos, goarch, label] of targets) {
       GOARCH: goarch
     }
   };
-  const result = spawnSync('go', ['build', '-o', outputPath, './cmd/axon-lsp'], { ...options, stdio: 'inherit' });
+  const result = spawnSync('go', ['build', '-ldflags', versionFlag, '-o', outputPath, './cmd/axon-lsp'], { ...options, stdio: 'inherit' });
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }

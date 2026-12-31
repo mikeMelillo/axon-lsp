@@ -219,7 +219,7 @@ func TestInitializeAdvertisesBlockFeaturesAndCurrentVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := server.writer.(*bytes.Buffer).String()
-	for _, expected := range []string{`"documentHighlightProvider":true`, `"foldingRangeProvider":true`, `"version":"0.3.4"`} {
+	for _, expected := range []string{`"documentHighlightProvider":true`, `"foldingRangeProvider":true`, `"version":"` + Version + `"`} {
 		if !strings.Contains(out, expected) {
 			t.Fatalf("expected initialize response to contain %q, got %q", expected, out)
 		}

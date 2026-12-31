@@ -1,18 +1,31 @@
-# Axon Language Server (axon-lsp)
+# Axon LSP — Xeto and Axon development in VS Code
 
-The extension is a bundled language server written in Golang. Binaries are included for Linux, Windows, and macOS.
+Axon LSP is growing from an Axon language server into a Xeto development
+environment for SkySpark and Haxall. In VS Code, you can define specs in
+`.xeto`, complete inherited slots in `.xetod` data, and jump from a slot
+to its declaration. When a project has several copies of a library, you can
+inspect which one the editor selected and how it found it.
 
-A VS Code extension that provides Language Server Protocol support for the Axon programming language used in SkySpark and Haxall.
+Write Xeto function bodies or Trio `src:` records. Completion, signature help,
+navigation, and diagnostics draw on your workspace, external libraries,
+Fantom `@Axon` definitions, and bundled metadata.
 
-This project supports legacy Trio/Fantom workflows alongside Haxall 4.x Xeto functions and source archives. Analysis is conservative: unknown types do not produce speculative mismatch warnings, and this is not a full Axon or Xeto compiler.
+The extension includes the Go server for Linux, macOS, and Windows.
 
-## 0.4.3 Changes
+## What's new in v0.6.1
 
-- Parse `->` as tag lookup, including mixed trap/dot/index chains, without mistaking tag names for function references.
-- Require an existing binding for `=` reassignment; preserve same-line ordering, lexical scope, and conservative typing after mutation.
-- Preserve call context and source positions in Trio and embedded Xeto, with improved recovery around incomplete arrows and multiline Trio `src:` fields.
+- **Axon Review** brings two read-only tools to Model Context Protocol (MCP)
+  clients. Use `check_axon` to review a saved file or draft and
+  `explain_resolution` to inspect the Xeto libraries behind that review.
+- **Two ways to connect:** start Axon Review from the extension in a trusted
+  VS Code 1.101+ workspace, or download a standalone server for Linux, macOS,
+  or Windows on x64 or arm64.
+- **Consistent version reporting:** the packaged language server and MCP
+  server both report the extension version.
 
-See the [analysis and type reference](docs/type-intelligence.md) for validation results and known limitations.
+See the [changelog](CHANGELOG.md) for earlier changes, including the Xeto
+editing features introduced in 0.6.0. The [analysis and type reference](docs/type-intelligence.md)
+describes the limits of static analysis.
 
 ## Features
 
@@ -22,7 +35,8 @@ See the [analysis and type reference](docs/type-intelligence.md) for validation 
 - **Signature Help**: See function arguments while typing
 - **References**: Find function usages in the workspace
 - **Diagnostics**: Undefined functions, unresolved receivers and simple arguments, undefined reassignment targets, missing arguments, and definite argument-type mismatches
-- **Xeto Support**: Embedded Axon analysis, typed function signatures and defaults, and read-only `.xetolib` source navigation
+- **Xeto editing**: Complete specs and inherited slots, navigate typed `.xetod` instances, and scaffold `+Funcs` members
+- **Library discovery**: Inspect `xeto.props` and `fan.props` search paths and navigate read-only `.xetolib` sources
 - **Block Navigation**: Highlight and fold matching `do`/`end`, `defcomp`/`end`, `if`/`else`, and `try`/`catch` pairs
 - **Document Structure**: Function ranges support Outline, Breadcrumbs, and VS Code Sticky Scroll
 
@@ -60,15 +74,25 @@ The language server is bundled as a platform-specific Go binary inside the exten
 
 ## Use Axon Review in an MCP client
 
+Both setups provide the same two tools. They read project sources locally
+without executing Axon or writing files. A clean check cannot guarantee
+runtime correctness.
+
+### VS Code extension
+
 In VS Code 1.101 or later, open a trusted folder and look for **Axon Review**
 under **MCP: List Servers**. The extension registers its bundled executable
 automatically; no `mcp.json` is needed. Enable or start the server when prompted
 by VS Code. The first workspace folder is used by default;
 `axonLsp.indexAllWorkspaceFolders` exposes a server for each selected folder.
 
-For other clients, extract the standalone archive for your platform and
-configure it as a local stdio MCP server. For clients that use an
-`mcpServers` object, for example:
+### Standalone binary
+
+Download the `axon-lsp-<version>-mcp-<platform>-<arch>.tar.gz` archive for
+your machine from [GitHub Releases](https://github.com/mikeMelillo/axon-lsp/releases).
+Extract it and point your MCP client at the executable in `bin/`. You can
+run it without VS Code or Go. For a client that uses an `mcpServers` object,
+here is a Linux x64 example using local stdio:
 
 ```json
 {
@@ -81,24 +105,49 @@ configure it as a local stdio MCP server. For clients that use an
 }
 ```
 
-- **`check_axon`** takes `path` relative to the workspace. Omit `source` to
-  check the saved file, or pass complete draft text in `source`, including for
-  a new file. Supports `.axon`, `.trio`, `.xeto`, and `.xetod`. Results include
-  structured diagnostics with zero-based lines and UTF-16 columns. The checker
-  reports static findings; it does not run Axon or edit the working tree.
-- **`explain_resolution`** takes the same `path` and reports the workspace
-  roots, props files, and the chosen copy of the owning Xeto library.
-
-For instance, ask an agent to review `src/xeto/controls/funcs.xeto` and use
-`check_axon` to distinguish static diagnostics from its review observations.
 The server reads project `xeto.props` / `fan.props` and supports repeatable
-`--external-path` arguments for explicit libraries. `axon-lsp mcp --help`
-lists the settings available without VS Code.
+`--external-path` arguments for explicit libraries. Run the extracted binary
+with `mcp --help` for all options.
 
-**Building or distributing:** Go 1.25+ is required to build from source. Run
-`npm run package:mcp` to create all six standalone archives and `SHA256SUMS`
-under `build/mcp/<version>/`. These can be attached to the same release as the
-VSIX; users of the prebuilt archives need neither Go nor VS Code.
+### `check_axon` — review a saved file or draft
+
+Pass a workspace-relative `path` ending in `.axon`, `.trio`, `.xeto`, or
+`.xetod`. To check the file on disk, send only the path:
+
+```json
+{ "path": "src/xeto/controls/funcs.xeto" }
+```
+
+To check unsaved changes or a proposed new file, include the **complete**
+file text in `source`. The tool uses that draft for this call only. Saved
+files and drafts each have a 2 MiB limit.
+
+```json
+{ "path": "examples/check.axon", "source": "missingDemoFunction()" }
+```
+
+The result includes `path`, a `draft` flag, and `diagnostics`. If the project
+has no definition for `missingDemoFunction`, the example reports an undefined
+function. Each diagnostic includes a message, severity (`1` for error, `2`
+for warning), and a range with zero-based lines and UTF-16 columns.
+
+### `explain_resolution` — find the selected Xeto library
+
+If a check reports an unexpected signature or the editor jumps to a different
+copy of a spec, pass the same workspace-relative `path` to `explain_resolution`:
+
+```json
+{ "path": "src/xeto/controls/funcs.xeto" }
+```
+
+The result shows workspace and external search roots, the props files the
+server found, and the roots those files contributed. When the file belongs
+to a known Xeto library, it also identifies the selected copy. Compare that
+location with your checkout before changing the code to match a diagnostic.
+
+To build from source, use Node.js 22+ and Go 1.25+. `npm run package:mcp`
+creates the six standalone archives and checksums. `npm run package:all`
+includes the VSIX in the same release directory. See the [release guide](docs/releasing.md).
 
 ## Configuration
 
@@ -164,7 +213,8 @@ function-name color; other tag values use docstring highlighting. JavaScript,
 Python, and Markdown heredocs delegate to their VS
 Code grammars. Semantic highlighting adds resolved types, functions, properties,
 and bracketed type references in documentation on themes that enable it.
-- Library dependency resolution and library/version selection are not implemented; archives follow the existing source-root precedence.
+
+- Library selection follows source-root precedence. The server does not solve dependency version constraints.
 - Invalid archives are skipped. Each archive is limited to 128 MiB compressed input, 4,096 entries, 4 MiB of central-directory metadata, 8 MiB per decompressed entry, and 64 MiB total decompressed content. Unsafe entry paths and duplicate paths are rejected; non-Xeto resources also count toward these limits. ZIP64, multi-disk archives, and nonstandard layouts requiring ZIP offset recovery are unsupported.
 
 ### Diagnostic Semantics

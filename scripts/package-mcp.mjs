@@ -9,6 +9,12 @@ const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'ut
 const destination = path.join(root, 'build', 'mcp', version);
 mkdirSync(destination, { recursive: true });
 const checksums = [];
+if (process.argv.includes('--include-vsix')) {
+  const vsix = `axon-lsp-${version}.vsix`;
+  const contents = readFileSync(path.join(root, 'build', vsix));
+  writeFileSync(path.join(destination, vsix), contents);
+  checksums.push(`${createHash('sha256').update(contents).digest('hex')}  ${vsix}`);
+}
 for (const platform of ['linux', 'darwin', 'win32']) {
   for (const arch of ['x64', 'arm64']) {
     const target = `${platform}-${arch}`;

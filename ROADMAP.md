@@ -1,6 +1,6 @@
 # Axon LSP Roadmap
 
-## Version 0.4.x - Current Direction
+## Version 0.6.x - Current Direction
 
 This is the product-level roadmap. Detailed implementation proposals and their
 review status live in the [planning index](docs/plans/README.md); implemented
@@ -51,7 +51,11 @@ commitments.
 
 ## Recent Notes
 
-- Full Xeto support branch: index source locations and docs for named specs and
+- 0.6.1: Axon Review exposes static diagnostics and Xeto resolution over MCP
+  in trusted VS Code workspaces and standalone clients. See the
+  [changelog](CHANGELOG.md) and [release guide](docs/releasing.md).
+
+- 0.6.0: index source locations and docs for named specs and
   `+Funcs` members; add host type completion, qualified symbol search, navigation,
   highlighting, and linked duplicate diagnostics within selected library copies.
   Inherited slot navigation, desktop highlighting, semantic tokens, typed

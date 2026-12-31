@@ -29,7 +29,8 @@ import (
 	"github.com/mikeMelillo/axon-lsp/go-server/internal/xeto"
 )
 
-const Version = "0.3.4"
+// npm builds set Version from package.json for both LSP and MCP.
+var Version = "dev"
 
 var serverLog = log.New(os.Stderr, "[axon-lsp] ", log.LstdFlags)
 
